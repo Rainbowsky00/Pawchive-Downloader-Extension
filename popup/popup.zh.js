@@ -9,32 +9,36 @@
     errorBox: $('errorBox'),
     postBox: $('postBox'), cardsBox: $('cardsBox'), optBox: $('optBox'), actionBox: $('actionBox'),
     pAuthor: $('pAuthor'), pTitle: $('pTitle'), pDate: $('pDate'), pCounts: $('pCounts'),
-    cUrl: $('cUrl'), cCount: $('cCount'), cDelay: $('cDelay'), cLimit: $('cLimit'),
-    cFrom: $('cFrom'), cTo: $('cTo'),
-    btnCrawl: $('btnCrawl'), btnCrawlCancel: $('btnCrawlCancel'), crawlProgress: $('crawlProgress'),
-    optRename: $('optRename'), optRoot: $('optRoot'), pathPreview: $('pathPreview'),
+    cUrl: $('cUrl'), cCount: $('cCount'), cDelay: $('cDelay'), selStatus: $('selStatus'),
+    cFrom: $('cFrom'), cTo: $('cTo'), btnPageSelect: $('btnPageSelect'),
+    btnCrawlAll: $('btnCrawlAll'),
+    btnCrawlCancel: $('btnCrawlCancel'), crawlProgress: $('crawlProgress'),
+    optRename: $('optRename'), pathPreview: $('pathPreview'),
+    optNaming: $('optNaming'), namingBox: $('namingBox'), tplFolder: $('tplFolder'), tplFile: $('tplFile'),
+    chipsFolder: $('chipsFolder'), chipsFile: $('chipsFile'), tplPreview: $('tplPreview'),
+    optImagesOnly: $('optImagesOnly'), optSameFolder: $('optSameFolder'),
+    sameFolderField: $('sameFolderField'), folderNameRow: $('folderNameRow'),
+    optFolderName: $('optFolderName'),
     btnDownload: $('btnDownload'), postResult: $('postResult'),
     dlBox: $('dlBox'), dlSummary: $('dlSummary'), dlItems: $('dlItems'),
     dlPaused: $('dlPaused'), dlPausedText: $('dlPausedText'), btnResume: $('btnResume'),
     btnMonitor: $('btnMonitor'), btnMonitor2: $('btnMonitor2'), btnPauseDl: $('btnPauseDl'), btnStopDl: $('btnStopDl'),
-    btnSelectAll: $('btnSelectAll'), btnSelectNone: $('btnSelectNone'), btnLoadAllPosts: $('btnLoadAllPosts'),
-    postList: $('postList'), btnDownloadSelected: $('btnDownloadSelected'),
-    dlActive: $('dlActive'), dirText: $('dirText'), dirText2: $('dirText2'), verText: $('verText')
+    dlActive: $('dlActive'), verText: $('verText')
   };
 
   function show(el, on) { el.classList.toggle('hidden', !on); }
 
   // DOM 完整性自检：浏览器对未打包扩展的 HTML 有缓存，扩展更新后 HTML 可能仍是旧版。
   // 检测到不一致时给出明确的修复指引，而不是静默失效。
-  const REQUIRED_IDS = ['pageKind', 'errorBox', 'optRename', 'optRoot', 'cFrom', 'cTo',
-    'btnCrawl', 'btnDownload', 'dlBox', 'btnResume', 'dirText', 'verText'];
+  const REQUIRED_IDS = ['pageKind', 'errorBox', 'optRename', 'optNaming', 'tplFolder', 'tplFile',
+    'cFrom', 'cTo', 'btnPageSelect', 'btnCrawlAll', 'optImagesOnly', 'optSameFolder', 'optFolderName',
+    'btnDownload', 'dlBox', 'btnResume', 'verText'];
   const missingEls = REQUIRED_IDS.filter((id) => !document.getElementById(id));
   if (missingEls.length) {
     document.title = '⚠ Pawchive 插件需要彻底重启浏览器';
     els.pageKind.textContent = '⚠ 插件页面版本不完整';
-    els.errorBox.textContent = '检测到旧版页面缓存（缺少元素: ' + missingEls.join(', ') + '）。'
-    els.errorBox.textContent += '修复方法：完全退出 Edge/Chrome（关闭所有窗口；若开启了"后台运行"请先结束后台进程），重新打开浏览器，再在扩展管理页点击「重新加载」。'
-    show(els.errorBox, true);
+    els.errorBox.textContent = '检测到旧版页面缓存（缺少元素: ' + missingEls.join(', ') + '）。';
+    els.errorBox.textContent += '修复方法：完全退出 Edge/Chrome（关闭所有窗口；若开启了"后台运行"请先结束后台进程），重新打开浏览器，再在扩展管理页点击「重新加载」。';
     show(els.errorBox, true);
     return;   // 不再初始化，避免半新半旧引发更多错误
   }
@@ -44,17 +48,30 @@
   let crawlActive = false;
   let receivedPosts = 0;
 
-  const DEFAULT_OPTIONS = { rename: true, root: '', delay: 800, scope: 'all', limit: 0, dateFrom: '', dateTo: '' };
+  // imagesOnly / sameFolder 只作用于「作者页批量下载」与「页内勾选下载」，
+  // 单帖下载不受这两个开关影响（见 btnDownload 的处理）。
+  const DEFAULT_OPTIONS = {
+    rename: true, delay: 800, scope: 'all', limit: 0,
+    dateFrom: '', dateTo: '', imagesOnly: false, sameFolder: false, folderName: '',
+    naming: false, folderTemplate: '', fileTemplate: ''
+  };
 
   function getOptions() {
+    const naming = !!(els.optNaming && els.optNaming.checked);
     return {
       rename: els.optRename.checked,
-      root: els.optRoot.value.trim(),
-      delay: Math.max(0, parseInt(els.cDelay.value, 10) || 0),
-      scope: (document.querySelector('input[name="scope"]:checked') || {}).value || 'all',
-      limit: Math.max(0, parseInt(els.cLimit.value, 10) || 0),
-      dateFrom: els.cFrom.value || '',
-      dateTo: els.cTo.value || ''
+      delay: Math.max(0, parseInt((els.cDelay && els.cDelay.value) || '0', 10) || 0),
+      scope: 'all',
+      limit: 0,
+      dateFrom: (els.cFrom && els.cFrom.value) || '',
+      dateTo: (els.cTo && els.cTo.value) || '',
+      imagesOnly: !!(els.optImagesOnly && els.optImagesOnly.checked),
+      sameFolder: !!(els.optSameFolder && els.optSameFolder.checked),
+      folderName: ((els.optFolderName && els.optFolderName.value) || '').trim(),
+      // 关闭时一律传空，后台即按默认规则命名
+      naming,
+      folderTemplate: naming ? ((els.tplFolder && els.tplFolder.value) || '').trim() : '',
+      fileTemplate: naming ? ((els.tplFile && els.tplFile.value) || '').trim() : ''
     };
   }
 
@@ -67,14 +84,122 @@
     const { options } = await chrome.storage.local.get('options');
     const o = Object.assign({}, DEFAULT_OPTIONS, options || {});
     els.optRename.checked = !!o.rename;
-    els.optRoot.value = o.root || '';
-    els.cDelay.value = o.delay;
-    els.cLimit.value = o.limit;
-    els.cFrom.value = o.dateFrom || '';
-    els.cTo.value = o.dateTo || '';
-    const radio = document.querySelector(`input[name="scope"][value="${o.scope}"]`);
-    if (radio) radio.checked = true;
+    if (els.cDelay) els.cDelay.value = o.delay;
+    if (els.cFrom) els.cFrom.value = o.dateFrom || '';
+    if (els.cTo) els.cTo.value = o.dateTo || '';
+    if (els.optImagesOnly) els.optImagesOnly.checked = !!o.imagesOnly;
+    if (els.optSameFolder) els.optSameFolder.checked = !!o.sameFolder;
+    if (els.optFolderName) els.optFolderName.value = o.folderName || '';
+    if (els.optNaming) els.optNaming.checked = !!o.naming;
+    if (els.tplFolder) els.tplFolder.value = o.folderTemplate || '';
+    if (els.tplFile) els.tplFile.value = o.fileTemplate || '';
+    updateNamingUI();
+    updateSameFolderUI();
     updatePathPreview();
+  }
+
+  /* ---------------- 命名规则（文件夹 / 文件名模板） ---------------- */
+
+  // 只开放这两类占位符：文件夹结构与文件名，其余（下载目录、绝对路径）一概不开放
+  const FOLDER_TOKENS = [
+    ['{authorId}', '作者 ID（如 patreon-kalina）'],
+    ['{author}', '作者显示名'],
+    ['{date}', '发布日期 2026-11-09'],
+    ['{year}', '年 2026'],
+    ['{month}', '月 11'],
+    ['{day}', '日 09'],
+    ['{title}', '帖子标题'],
+    ['{postId}', '帖子 ID']
+  ];
+  const FILE_TOKENS = [
+    ['{index}', '序号（1 / 01 / 001 自动补零）'],
+    ['{name}', '原始文件名（不含扩展名）'],
+    ['{ext}', '扩展名（默认自动附加）'],
+    ['{date}', '发布日期'],
+    ['{year}', '年'],
+    ['{month}', '月'],
+    ['{day}', '日'],
+    ['{title}', '帖子标题'],
+    ['{postId}', '帖子 ID'],
+    ['{authorId}', '作者 ID']
+  ];
+
+  function buildChips(box, tokens, input) {
+    if (!box || !input) return;
+    box.replaceChildren(...tokens.map(([tok, tip]) => {
+      const b = document.createElement('span');
+      b.className = 'chip';
+      b.textContent = tok;
+      b.title = tip;
+      b.addEventListener('click', () => insertToken(input, tok));
+      return b;
+    }));
+  }
+
+  function insertToken(input, tok) {
+    const s = input.selectionStart ?? input.value.length;
+    const e = input.selectionEnd ?? s;
+    input.value = input.value.slice(0, s) + tok + input.value.slice(e);
+    input.focus();
+    input.selectionStart = input.selectionEnd = s + tok.length;
+    saveOptions();
+  }
+
+  function updateNamingUI() {
+    const on = !!(els.optNaming && els.optNaming.checked);
+    if (els.namingBox) show(els.namingBox, on);
+    updatePreviewLine();
+  }
+
+  // 预览用的上下文：帖子页取真实字段，列表页给示例值
+  function previewCtx() {
+    const p = (scan && scan.kind === 'post' && scan.payload) || {};
+    const date = /^\d{4}-\d{2}-\d{2}/.test(p.date || '') ? p.date.slice(0, 10) : '2026-01-01';
+    return {
+      authorId: (scan && scan.authorId) || p.author || 'author-id',
+      author: p.author || (scan && scan.authorId) || '作者名',
+      date,
+      year: date.slice(0, 4), month: date.slice(5, 7), day: date.slice(8, 10),
+      title: p.title || '帖子标题',
+      postId: String(p.postId || '123456'),
+      index: '01', name: 'raw-name', ext: 'jpeg'
+    };
+  }
+
+  function expandTpl(tpl, ctx) {
+    const out = String(tpl || '').replace(/\{(\w+)\}/g, (all, k) => (ctx[k] !== undefined ? String(ctx[k]) : all));
+    // 空占位符留下的重复分隔符收敛掉，避免出现 "-标题" 这种残渣
+    return out.replace(/[-\s]*\/(?:[-\s]*\/)+/g, '/').replace(/-{2,}/g, '-')
+      .split('/').map((s) => s.replace(/^[-\s]+|[-\s]+$/g, '')).filter(Boolean).join('/');
+  }
+
+  function updatePreviewLine() {
+    if (!els.tplPreview) return;
+    const on = !!(els.optNaming && els.optNaming.checked);
+    if (!on) { els.tplPreview.textContent = ''; return; }
+    const ctx = previewCtx();
+    let folderTpl = ((els.tplFolder && els.tplFolder.value) || '').trim();
+    let fileTpl = ((els.tplFile && els.tplFile.value) || '').trim();
+    const folder = expandTpl(folderTpl || '{author}/{date}-{title}', ctx);
+    if (!/\{index\}/.test(fileTpl)) fileTpl = fileTpl ? fileTpl + '-{index}' : '{index}';
+    let name = expandTpl(fileTpl, ctx);
+    if (!/\{ext\}/.test(fileTpl)) name += '.' + ctx.ext;
+    els.tplPreview.textContent = `示例：${folder}/${name}`;
+  }
+
+  // 「同一文件夹」只在勾了「只下载图片」时出现；文件夹名输入框只在勾了「同一文件夹」时出现。
+  // 自定义命名规则开启后目录由文件夹模板决定，这一组开关整体隐藏（后台也忽略它们）。
+  function updateSameFolderUI() {
+    const imagesOn = !!(els.optImagesOnly && els.optImagesOnly.checked);
+    const namingOn = !!(els.optNaming && els.optNaming.checked);
+    if (els.sameFolderField) show(els.sameFolderField, imagesOn && !namingOn);
+    if ((!imagesOn || namingOn) && els.optSameFolder) els.optSameFolder.checked = false;
+    const nameOn = imagesOn && !namingOn && !!(els.optSameFolder && els.optSameFolder.checked);
+    if (els.folderNameRow) show(els.folderNameRow, nameOn);
+    if (els.optFolderName) {
+      const def = (scan && scan.authorId) || '作者 ID';
+      els.optFolderName.placeholder = `留空 = ${def}`;   // 默认值就是作者 ID
+    }
   }
 
   function sanitizePreview(s) {
@@ -82,13 +207,18 @@
   }
 
   function updatePathPreview() {
+    const namingOn = !!(els.optNaming && els.optNaming.checked);
+    const folderTpl = namingOn ? ((els.tplFolder && els.tplFolder.value) || '').trim() : '';
+    if (folderTpl) {
+      els.pathPreview.textContent = expandTpl(folderTpl, previewCtx()) + '/';
+      return;
+    }
     if (!scan || scan.kind !== 'post') { els.pathPreview.textContent = '作者/年-月-日-标题/'; return; }
     const p = scan.payload;
-    const root = els.optRoot.value.trim();
     const author = sanitizePreview(p.author) || 'unknown-author';
     const title = sanitizePreview((p.title || '').replace(EMOJI, '')) || `post-${p.postId}`;
     const sub = p.date ? `${p.date}-${title}` : title;
-    els.pathPreview.textContent = [root, author, sub].filter(Boolean).join('/') + '/';
+    els.pathPreview.textContent = [author, sub].filter(Boolean).join('/') + '/';
   }
 
   const EMOJI = /[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u{FE0F}\u{200D}\u{20E3}]/gu;
@@ -107,6 +237,18 @@
   }
 
   /* ---------------- 渲染扫描结果 ---------------- */
+
+  function renderSelectionState() {
+    const s = (scan && scan.selection) || {};
+    if (els.selStatus) {
+      els.selStatus.textContent = s.on
+        ? `网页勾选模式已开启：已选 ${s.count || 0} 帖。点右侧按钮回到网页继续勾选。`
+        : '';
+    }
+    if (els.btnPageSelect) {
+      els.btnPageSelect.textContent = s.on ? '回到网页继续勾选' : '勾选当前页面需要下载的帖子';
+    }
+  }
 
   function renderScan() {
     show(els.optBox, true);
@@ -129,10 +271,9 @@
       els.pageKind.textContent = '列表页（作者 / 搜索结果）';
       els.cUrl.textContent = scan.authorId || scan.url;
       els.cCount.textContent = `本页 ${scan.cards.length} 个帖子` + (scan.maxOffset > 0 ? `，分页到 o=${scan.maxOffset}` : '');
-      allPosts = scan.cards.map((c) => ({ url: c.url, title: c.title, date: c.date, attachments: c.attachments }));
-      selectedPosts = new Set(allPosts.map((p) => p.url));
-      renderPostList();
-      loadCachedPosts();
+      updateSameFolderUI();   // 作者 ID 变了：刷新「留空 = 」占位提示
+      updateNamingUI();       // 命名预览里的 {authorId} 也要跟着变
+      renderSelectionState();
       show(els.cardsBox, true);
     } else {
       els.pageKind.textContent = '不支持的页面';
@@ -164,7 +305,7 @@
     if (st.paused) {
       show(els.dlPaused, true);
       if (els.dlPausedText) els.dlPausedText.textContent = `已暂停：${st.pauseReason || '手动暂停'}。` +
-        `\n剩余 ${st.queued} 个任务已保存，处理完后点「继续下载」即可续传。`;
+        `\n在途下载已中断，剩余 ${st.queued} 个任务已保存，点「继续下载」才会继续。`;
     } else {
       show(els.dlPaused, false);
     }
@@ -173,7 +314,6 @@
       (st.retried ? ` · 重试 ${st.retried}` : '') +
       (st.throttled ? ` · 限速降档 ${st.throttled}` : '') +
       (st.namingConflict ? ' · ⚠ 文件名被其他扩展改写（Edge 下停用其他下载扩展，或移除并重载本插件）' : '');
-    const recent = st.items.slice(-40).reverse();
     // 按文件聚合（同一文件只显示最新状态，避免刷屏重复）
     const agg = new Map();
     st.items.forEach((it, idx) => agg.set(it.filename, { status: it.status, idx }));
@@ -206,12 +346,20 @@
   /* ---------------- 事件 ---------------- */
 
   els.optRename.addEventListener('change', saveOptions);
-  els.optRoot.addEventListener('input', saveOptions);
-  els.cDelay.addEventListener('change', saveOptions);
-  els.cLimit.addEventListener('change', saveOptions);
-  els.cFrom.addEventListener('change', saveOptions);
-  els.cTo.addEventListener('change', saveOptions);
-  document.querySelectorAll('input[name="scope"]').forEach((r) => r.addEventListener('change', saveOptions));
+  if (els.cDelay) els.cDelay.addEventListener('change', saveOptions);
+  if (els.cFrom) els.cFrom.addEventListener('change', saveOptions);
+  if (els.cTo) els.cTo.addEventListener('change', saveOptions);
+  if (els.optImagesOnly) els.optImagesOnly.addEventListener('change', () => { updateSameFolderUI(); saveOptions(); });
+  if (els.optSameFolder) els.optSameFolder.addEventListener('change', () => { updateSameFolderUI(); saveOptions(); });
+  if (els.optFolderName) els.optFolderName.addEventListener('change', saveOptions);
+  buildChips(els.chipsFolder, FOLDER_TOKENS, els.tplFolder);
+  buildChips(els.chipsFile, FILE_TOKENS, els.tplFile);
+  if (els.optNaming) els.optNaming.addEventListener('change', () => { updateNamingUI(); updateSameFolderUI(); saveOptions(); });
+  [els.tplFolder, els.tplFile].forEach((el) => {
+    if (!el) return;
+    el.addEventListener('input', () => { updatePreviewLine(); updatePathPreview(); });
+    el.addEventListener('change', saveOptions);
+  });
 
   const openMonitorWin = async () => {
     try { await chrome.runtime.sendMessage({ type: 'pawchiveOpenMonitor' }); } catch (e) { /* ignore */ }
@@ -220,18 +368,30 @@
   els.btnMonitor.addEventListener('click', openMonitorWin);
   els.btnMonitor2.addEventListener('click', openMonitorWin);
 
+  // 抓取进度区：点「批量下载」后先亮出进度和停止按钮
+  function startCrawlUi(text) {
+    crawlActive = true;
+    show(els.crawlProgress, true);
+    show(els.btnCrawlCancel, true);
+    els.btnCrawlCancel.disabled = false;
+    if (els.crawlProgress) els.crawlProgress.textContent = text || '';
+  }
+
   els.btnDownload.addEventListener('click', async () => {
     if (!scan || scan.kind !== 'post') return;
     els.btnDownload.disabled = true;
     try {
+      // 单帖下载：始终下整帖，「只下载图片 / 同一文件夹」是作者页批量下载用的开关
+      const opts = Object.assign({}, getOptions(), { imagesOnly: false, sameFolder: false });
       const res = await chrome.runtime.sendMessage({
         type: 'pawchiveEnqueue',
         payload: scan.payload,
-        options: getOptions()
+        options: opts
       });
       show(els.postResult, true);
       if (res && res.ok) {
-        els.postResult.textContent = `已加入下载队列：图片 ${res.images} 个、视频 ${res.videos} 个\r\n目录：${res.folder}/`;
+        els.postResult.textContent = `已加入下载队列：图片 ${res.images} 个、视频 ${res.videos} 个` +
+          (res.files ? `、附件 ${res.files} 个` : '') + `\r\n目录：${res.folder}/`;
       } else {
         els.postResult.textContent = '加入队列失败：' + ((res && res.error) || '未知错误');
       }
@@ -243,34 +403,51 @@
     }
   });
 
-  els.btnCrawl.addEventListener('click', async () => {
-    if (!scan || scan.kind !== 'cards') return;
-    const options = getOptions();
+  // 列表页：把勾选交给网页本身（页内勾选框 + 右下角工具条），弹窗随即关闭
+  els.btnPageSelect.addEventListener('click', async () => {
+    if (!tabId) return;
+    els.btnPageSelect.disabled = true;
+    try {
+      const res = await chrome.tabs.sendMessage(tabId, { type: 'pawchiveSelectMode', on: true });
+      if (res && res.mode) {
+        window.close();
+        return;
+      }
+      if (els.selStatus) els.selStatus.textContent = '无法在网页上开启勾选，请刷新页面后重试。';
+    } catch (e) {
+      if (els.selStatus) els.selStatus.textContent = '无法在网页上开启勾选：' + e.message;
+    } finally {
+      els.btnPageSelect.disabled = false;
+    }
+  });
+
+  // 列表页：批量下载该作者的全部帖子（分页由内容脚本自己走完）
+  els.btnCrawlAll.addEventListener('click', async () => {
+    if (!tabId) return;
+    const o = getOptions();
+    els.btnCrawlAll.disabled = true;
+    startCrawlUi('正在抓取该作者的全部帖子…');
     try {
       const res = await chrome.tabs.sendMessage(tabId, {
         type: 'pawchiveCrawl',
-        scope: options.scope,
-        delay: options.delay,
-        limit: options.limit,
-        dateFrom: options.dateFrom,
-        dateTo: options.dateTo,
-        maxOffset: scan.maxOffset || 0,
-        options: { rename: options.rename, root: options.root }
+        scope: 'all',
+        maxOffset: (scan && scan.maxOffset) || 0,
+        delay: o.delay,
+        dateFrom: o.dateFrom,
+        dateTo: o.dateTo,
+        options: o
       });
-      if (res && res.started) {
-        crawlActive = true;
-        receivedPosts = 0;
-        show(els.btnCrawlCancel, true);
-        els.btnCrawl.disabled = true;
-        show(els.crawlProgress, true);
-        els.crawlProgress.textContent = '开始收集帖子链接…\r\n（提示：爬取过程中可以关闭弹窗，下载会在后台继续）';
-      } else {
-        show(els.crawlProgress, true);
+      if (!res || !res.started) {
+        crawlActive = false;
         els.crawlProgress.textContent = (res && res.message) || '启动失败';
+        show(els.btnCrawlCancel, false);
       }
     } catch (e) {
-      show(els.crawlProgress, true);
+      crawlActive = false;
       els.crawlProgress.textContent = '启动失败：' + e.message;
+      show(els.btnCrawlCancel, false);
+    } finally {
+      els.btnCrawlAll.disabled = false;
     }
   });
 
@@ -286,42 +463,6 @@
     show(els.dlPaused, false);
   });
 
-
-  // 保存位置显示：从最近下载记录推导浏览器下载目录（不触发任何下载，避免留下探针文件）
-  async function probeDownloadsPath() {
-    const { downloadsPath, downloadsPathAt } = await chrome.storage.local.get(['downloadsPath', 'downloadsPathAt']);
-    const fresh = downloadsPath && downloadsPathAt && (Date.now() - downloadsPathAt < 7 * 24 * 3600e3);
-    if (fresh) return downloadsPath;
-    try {
-      const items = await new Promise((res) => chrome.downloads.search(
-        { limit: 5, orderBy: ['-startTime'], state: 'complete' },
-        (arr) => res(arr || [])
-      ));
-      for (const it of items) {
-        const fn = it.filename || '';
-        const i = Math.max(fn.lastIndexOf('\\'), fn.lastIndexOf('/'));
-        if (i > 0) {
-          const dir = fn.slice(0, i);
-          await chrome.storage.local.set({ downloadsPath: dir, downloadsPathAt: Date.now() });
-          return dir;
-        }
-      }
-    } catch (e) { /* ignore */ }
-    return '';
-  }
-
-  async function renderDir() {
-    if (!els.dirText || !els.dirText2) return;   // 旧缓存页面：跳过
-    const abs = await probeDownloadsPath();
-    const txt = '浏览器下载目录' + (abs ? '\n' + abs : '\n（暂无法获取路径，不影响下载）');
-    if (els.dirText) els.dirText.textContent = txt;
-    if (els.dirText2) els.dirText2.textContent = txt;
-  }
-  renderDir();
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.downloadsPath) renderDir();
-  });
-
   els.btnPauseDl.addEventListener('click', async () => {
     els.btnPauseDl.disabled = true;
     try { await chrome.runtime.sendMessage({ type: 'pawchivePauseQueue' }); } catch (e) { /* ignore */ }
@@ -330,9 +471,11 @@
 
   els.btnStopDl.addEventListener('click', async () => {
     els.btnStopDl.disabled = true;
+    // 先让页面里的爬取立刻停手，再让后台清空队列并中断在途下载
+    try { await chrome.tabs.sendMessage(tabId, { type: 'pawchiveCrawlCancel' }); } catch (e) { /* ignore */ }
     try { await chrome.runtime.sendMessage({ type: 'pawchiveStopQueue' }); } catch (e) { /* ignore */ }
-    els.btnStopDl.disabled = false;
     show(els.dlPaused, false);
+    els.btnStopDl.disabled = false;
   });
 
   /* ---------------- 爬取进度消息 ---------------- */
@@ -349,157 +492,17 @@
       }
       if (msg.phase === 'done') {
         crawlActive = false;
-        els.btnCrawl.disabled = false;
         els.btnCrawlCancel.disabled = false;
-        if (els.btnDownloadSelected) els.btnDownloadSelected.disabled = false;
         show(els.btnCrawlCancel, false);
+        if (tabId) {
+          chrome.tabs.sendMessage(tabId, { type: 'pawchiveScan' }).then((s) => {
+            if (s && s.kind === 'cards') { scan = s; renderSelectionState(); }
+          }).catch(() => {});
+        }
       }
     }
     if (msg.type === 'pawchivePost') receivedPosts++;
   });
-
-  const SEL = {
-    att: ' 个附件',
-    noPosts: '本页没有帖子',
-    downloadSelected: '下载选中帖子',
-    loading: '正在加载所有分页的帖子…',
-    loaded: (n) => `已加载 ${n} 个帖子`,
-    loadFail: '加载失败：',
-    noSelection: '请先勾选至少一个帖子。',
-    started: (n) => `开始下载选中的 ${n} 个帖子（逐帖进行）…`,
-    startFail: '启动失败：'
-  };
-  /* ---------------- 帖子勾选与逐帖下载 ---------------- */
-
-  let allPosts = [];
-  let selectedPosts = new Set();
-  let postsLoading = false;
-
-  function renderPostList() {
-    if (!els.postList) return;
-    const list = allPosts.slice(0, 3000);
-    if (!list.length) {
-      els.postList.innerHTML = '<div class="post-empty">' + SEL.noPosts + '</div>';
-      updateSelectedCount();
-      return;
-    }
-    const nodes = list.map((p) => {
-      const label = document.createElement('label');
-      label.className = 'post-item';
-      const cb = document.createElement('input');
-      cb.type = 'checkbox';
-      cb.checked = selectedPosts.has(p.url);
-      cb.addEventListener('change', () => {
-        if (cb.checked) selectedPosts.add(p.url);
-        else selectedPosts.delete(p.url);
-        updateSelectedCount();
-      });
-      const title = document.createElement('span');
-      title.className = 'post-title';
-      title.textContent = p.title || p.url;
-      const meta = document.createElement('span');
-      meta.className = 'post-meta';
-      meta.textContent = [p.date || '', p.attachments ? p.attachments + SEL.att : ''].filter(Boolean).join(' · ');
-      label.append(cb, title, meta);
-      return label;
-    });
-    els.postList.replaceChildren(...nodes);
-    updateSelectedCount();
-  }
-
-  function updateSelectedCount() {
-    if (els.btnDownloadSelected) els.btnDownloadSelected.textContent = `${SEL.downloadSelected} (${selectedPosts.size})`;
-  }
-
-  async function loadCachedPosts() {
-    try {
-      const res = await chrome.tabs.sendMessage(tabId, { type: 'pawchiveGetPosts' });
-      if (res && res.cached && Array.isArray(res.posts) && res.posts.length > allPosts.length) {
-        allPosts = res.posts;
-        selectedPosts = new Set(allPosts.map((p) => p.url));
-        renderPostList();
-      }
-    } catch (e) { /* ignore */ }
-  }
-
-  async function loadAllPosts() {
-    if (postsLoading) return;
-    postsLoading = true;
-    if (els.btnLoadAllPosts) els.btnLoadAllPosts.disabled = true;
-    show(els.crawlProgress, true);
-    els.crawlProgress.textContent = SEL.loading;
-    try {
-      const res = await chrome.tabs.sendMessage(tabId, {
-        type: 'pawchiveListPosts',
-        scope: 'all',
-        delay: getOptions().delay,
-        maxOffset: (scan && scan.maxOffset) || 0
-      });
-      if (res && res.ok && Array.isArray(res.posts)) {
-        allPosts = res.posts;
-        selectedPosts = new Set(allPosts.map((p) => p.url));
-        renderPostList();
-        els.crawlProgress.textContent += '\r\n' + SEL.loaded(allPosts.length);
-      } else {
-        els.crawlProgress.textContent += '\r\n' + SEL.loadFail + ((res && res.message) || '');
-      }
-    } catch (e) {
-      els.crawlProgress.textContent += '\r\n' + SEL.loadFail + e.message;
-    } finally {
-      postsLoading = false;
-      if (els.btnLoadAllPosts) els.btnLoadAllPosts.disabled = false;
-    }
-  }
-
-  async function downloadSelected() {
-    if (!selectedPosts.size) {
-      show(els.crawlProgress, true);
-      els.crawlProgress.textContent = SEL.noSelection;
-      return;
-    }
-    const urls = [...selectedPosts];
-    const o = getOptions();
-    try {
-      const res = await chrome.tabs.sendMessage(tabId, {
-        type: 'pawchiveCrawl',
-        urls,
-        scope: 'selected',
-        delay: o.delay,
-        limit: 0,
-        options: { rename: o.rename, root: o.root }
-      });
-      if (res && res.started) {
-        crawlActive = true;
-        receivedPosts = 0;
-        show(els.btnCrawlCancel, true);
-        els.btnCrawl.disabled = true;
-        if (els.btnDownloadSelected) els.btnDownloadSelected.disabled = true;
-        show(els.crawlProgress, true);
-        els.crawlProgress.textContent = SEL.started(urls.length);
-      } else {
-        show(els.crawlProgress, true);
-        els.crawlProgress.textContent = (res && res.message) || SEL.startFail;
-      }
-    } catch (e) {
-      show(els.crawlProgress, true);
-      els.crawlProgress.textContent = SEL.startFail + e.message;
-    }
-  }
-
-  if (els.btnSelectAll) {
-    els.btnSelectAll.addEventListener('click', () => {
-      selectedPosts = new Set(allPosts.map((p) => p.url));
-      renderPostList();
-    });
-  }
-  if (els.btnSelectNone) {
-    els.btnSelectNone.addEventListener('click', () => {
-      selectedPosts.clear();
-      renderPostList();
-    });
-  }
-  if (els.btnLoadAllPosts) els.btnLoadAllPosts.addEventListener('click', loadAllPosts);
-  if (els.btnDownloadSelected) els.btnDownloadSelected.addEventListener('click', downloadSelected);
 
   function formatCrawlLine(msg) {
     switch (msg.phase) {

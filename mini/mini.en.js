@@ -81,7 +81,7 @@
     if (st.paused) {
       els.pausedBox.classList.remove('hidden');
       els.pausedText.textContent = `Paused: ${st.pauseReason || 'manual pause'}.` +
-        `\n${st.queued} tasks saved. Click "Resume" to continue.`;
+        `\nIn-flight downloads were cancelled. ${st.queued} tasks saved. Click "Resume" to continue.`;
       els.btnPause.disabled = true;
       els.btnResume2.classList.remove('hidden');
     } else {

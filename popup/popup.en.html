@@ -10,7 +10,7 @@
     <span class="logo">⇣</span>
     <div>
       <div class="title">Pawchive Downloader</div>
-      <div class="subtitle"><span id="pageKind">Detecting page…</span> · <span id="verText"></span></div>
+      <div class="subtitle"><span id="pageKind">Detecting page…</span></div>
     </div>
     <button id="btnMonitor" class="mini-btn">◧ Monitor</button>
   </header>
@@ -29,43 +29,35 @@
   <section id="cardsBox" class="box hidden">
     <div class="row"><span class="label">ID</span><span id="cUrl"></span></div>
     <div class="row"><span class="label">Posts</span><b id="cCount"></b></div>
-    <div class="field">
-      <div class="sec-title">Select posts to download (all selected by default)</div>
-      <div class="post-tools">
-        <button id="btnSelectAll">Select all</button>
-        <button id="btnSelectNone">Select none</button>
-        <button id="btnLoadAllPosts">Load all pages</button>
-      </div>
-      <div id="postList" class="post-list"></div>
+    <div id="selStatus" class="hint"></div>
+    <div class="btns">
+      <button id="btnPageSelect" class="primary">Select posts to download on this page</button>
     </div>
     <div class="btns">
-      <button id="btnDownloadSelected" class="primary">Download selected (0)</button>
+      <button id="btnCrawlAll">Download all posts of this author</button>
     </div>
     <div class="field">
-      <label><input type="radio" name="scope" value="page"> Current page only</label>
-      <label><input type="radio" name="scope" value="all"> All pages (follow ?o= pagination)</label>
+      <label class="chk">
+        <input type="checkbox" id="optImagesOnly">
+        Images only (skip videos, attachments and links.txt)
+      </label>
     </div>
-    <div class="field inline">
-      <span class="label">Date range</span>
-      <input type="date" id="cFrom" title="Start date (post publish date, inclusive)">
-      <span class="label">~</span>
-      <input type="date" id="cTo" title="End date (post publish date, inclusive)">
+    <div class="field hidden" id="sameFolderField">
+      <label class="chk">
+        <input type="checkbox" id="optSameFolder">
+        Put all images in one folder
+      </label>
+      <div class="field inline hidden" id="folderNameRow">
+        <span class="label">Folder name</span>
+        <input type="text" id="optFolderName" maxlength="60" placeholder="Empty = author ID">
+      </div>
     </div>
-    <div class="hint">Filter posts by publish date. Either side can be left empty. Pages are newest-first, so pagination stops early once a whole page is older than the start date.</div>
     <div class="field inline">
       <span class="label">Delay</span>
       <input type="number" id="cDelay" min="0" step="100"> ms
-      <span class="label">Limit</span>
-      <input type="number" id="cLimit" min="0" step="1"> posts (0 = no limit)
-    </div>
-    <div class="savezone">
-      <div class="sec-title">Save location (crawled and downloaded files go here)</div>
-      <div id="dirText" class="dir-text">Detecting…</div>
-      <div class="hint">If another download extension overwrites filenames in Edge, disable that extension in <code>edge://extensions</code> and download again. Chromium lets the last-installed extension control download names.</div>
     </div>
     <div class="btns">
-      <button id="btnCrawl" class="primary">Start crawl</button>
-      <button id="btnCrawlCancel" class="hidden">■ Stop crawl</button>
+      <button id="btnCrawlCancel" class="hidden">■ Stop download</button>
     </div>
     <div id="crawlProgress" class="progress hidden"></div>
   </section>
@@ -75,25 +67,43 @@
     <div class="field">
       <label class="chk">
         <input type="checkbox" id="optRename">
-        Rename files (1, 01, 001 padded by total count)
+        Rename files (1, 01, 001 padded by total count; attachments keep original names)
       </label>
     </div>
+    <div class="field">
+      <label class="chk">
+        <input type="checkbox" id="optNaming">
+        Custom naming rules (folder / filename)
+      </label>
+    </div>
+    <div id="namingBox" class="hidden">
+      <div class="field inline">
+        <span class="label">Folder</span>
+        <input type="text" id="tplFolder" maxlength="160" placeholder="{author}/{date}-{title}">
+      </div>
+      <div class="chips" id="chipsFolder"></div>
+      <div class="field inline">
+        <span class="label">Filename</span>
+        <input type="text" id="tplFile" maxlength="120" placeholder="{index}">
+      </div>
+      <div class="chips" id="chipsFile"></div>
+      <div class="hint" id="tplPreview"></div>
+    </div>
     <div class="field inline">
-      <span class="label">Root folder</span>
-      <input type="text" id="optRoot" placeholder="(empty = downloads root)">
+      <span class="label">Date filter</span>
+      <input type="date" id="cFrom" title="Start date (post publish date, inclusive)">
+      <span class="label">~</span>
+      <input type="date" id="cTo" title="End date (post publish date, inclusive)">
     </div>
     <div class="hint">Save path: <code id="pathPreview">Author/YYYY-MM-DD-Title/</code></div>
   </section>
 
   <!-- Post mode actions -->
   <section id="actionBox" class="box hidden">
-    <div class="savezone">
-      <div class="sec-title">Save location (this post's files go here)</div>
-      <div id="dirText2" class="dir-text">Detecting…</div>
-    </div>
     <div class="btns">
       <button id="btnDownload" class="primary">Download this post</button>
     </div>
+    <div class="hint">If another download extension overwrites filenames in Edge, disable that extension in <code>edge://extensions</code> and download again. Chromium lets the last-installed extension control download names.</div>
     <div id="postResult" class="progress hidden"></div>
   </section>
 
@@ -115,6 +125,8 @@
     </div>
     <div id="dlItems" class="dl-items"></div>
   </section>
+
+  <footer class="foot"><span id="verText"></span></footer>
 
   <script src="popup.en.js"></script>
 </body>
