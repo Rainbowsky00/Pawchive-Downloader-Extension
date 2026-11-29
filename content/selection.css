@@ -1,0 +1,154 @@
+/* Pawchive Downloader - 页面内勾选 UI（只在选择模式下使用这些 class） */
+
+article.post-card.pwdl-card {
+  position: relative !important;
+}
+
+article.post-card.pwdl-card.is-sel {
+  outline: 2px solid #ff8a3d;
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+
+article.post-card.pwdl-card.is-sel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: rgba(255, 138, 61, .10);
+  border-radius: 8px;
+  z-index: 1;
+}
+
+/* 卡片左上角的勾选框（与 <a> 同级，点它不会跳转） */
+.pwdl-box {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px 4px 6px;
+  border-radius: 999px;
+  background: rgba(20, 22, 28, .82);
+  border: 1px solid rgba(255, 255, 255, .28);
+  color: #fff;
+  font: 12px/1.2 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  cursor: pointer;
+  user-select: none;
+  backdrop-filter: blur(4px);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+}
+
+.pwdl-box:hover {
+  border-color: #ff8a3d;
+}
+
+.pwdl-box input {
+  pointer-events: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: #ff8a3d;
+}
+
+article.post-card.pwdl-card.is-sel .pwdl-box {
+  background: #ff8a3d;
+  border-color: #ff8a3d;
+}
+
+/* 右下角浮动工具条 */
+.pwdl-bar {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 2147483000;
+  width: 336px;
+  max-width: calc(100vw - 36px);
+  background: #1d2027;
+  color: #e8eaf0;
+  border: 1px solid #3a4150;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .5);
+  font: 13px/1.45 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  text-align: left;
+}
+
+.pwdl-hd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  background: #262b35;
+  border-bottom: 1px solid #3a4150;
+  font-weight: 700;
+}
+
+.pwdl-x {
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: #9aa3b2;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.pwdl-x:hover { color: #fff; }
+
+.pwdl-bd { padding: 10px 12px; }
+
+.pwdl-count { font-size: 12px; color: #9aa3b2; }
+.pwdl-count b { color: #ff8a3d; font-size: 16px; }
+.pwdl-sub { margin-left: 4px; }
+
+.pwdl-row {
+  display: flex;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.pwdl-btn {
+  flex: 1 1 auto;
+  border: 1px solid #3a4150;
+  background: #333a48;
+  color: #e8eaf0;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pwdl-btn:hover { filter: brightness(1.15); }
+
+.pwdl-btn.primary {
+  background: linear-gradient(135deg, #ff8a3d, #ff5f6d);
+  border-color: transparent;
+  color: #fff;
+}
+
+.pwdl-btn:disabled { opacity: .45; cursor: default; }
+
+.pwdl-log {
+  margin-top: 8px;
+  max-height: 104px;
+  overflow-y: auto;
+  font-size: 11px;
+  color: #9aa3b2;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.pwdl-log:empty { display: none; }
+
+.pwdl-ft {
+  padding: 6px 12px;
+  font-size: 11px;
+  color: #6f7887;
+  border-top: 1px solid #2b303b;
+}

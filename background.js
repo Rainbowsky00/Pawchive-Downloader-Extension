@@ -176,6 +176,58 @@ function padIndex(i, total) {
   return String(i).padStart(String(total).length, '0');
 }
 
+/* ---------------- 自定义命名模板（文件夹 / 文件名） ----------------
+ * 只开放两类占位符：文件夹结构 与 文件名。下载根目录、绝对路径一概不开放，
+ * 展开后的每一段都过 sanitizeText + 过滤 . / ..，不可能越出浏览器下载目录。
+ */
+const TPL_TOKEN_RE = /\{(authorId|author|date|year|month|day|title|postId|index|name|ext)\}/g;
+// 「按帖子区分」的占位符：模板里没有它们，不同帖子就会挤进同一目录
+const TPL_POST_RE = /\{(title|date|postId|name)\}/;
+
+function namingContext(payload, extra) {
+  const rawDate = String((payload && payload.date) || '').trim();
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(rawDate);
+  const two = (v) => String(v).padStart(2, '0');
+  return Object.assign({
+    author: sanitizeText((payload && payload.author) || '', 80),
+    authorId: '',
+    date: m ? `${m[1]}-${two(m[2])}-${two(m[3])}` : '',
+    year: m ? m[1] : '',
+    month: m ? two(m[2]) : '',
+    day: m ? two(m[3]) : '',
+    title: sanitizeText((payload && payload.title) || '', 80),
+    postId: String((payload && payload.postId) || ''),
+    index: '',
+    name: '',
+    ext: ''
+  }, extra || {});
+}
+
+function expandTemplate(tpl, ctx) {
+  return String(tpl || '').replace(TPL_TOKEN_RE, (all, k) => {
+    const v = ctx[k];
+    return v === undefined || v === null || v === '' ? '' : String(v);
+  });
+}
+
+// 收敛占位符为空时留下的残渣：连续分隔符、首尾的 - _ . 空格
+function tidyName(s) {
+  return String(s || '')
+    .replace(/-{2,}/g, '-')
+    .replace(/_{2,}/g, '_')
+    .replace(/^[\s._-]+|[\s._-]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function expandFolderTemplate(tpl, ctx) {
+  return String(tpl || '')
+    .split('/')
+    .map((seg) => tidyName(sanitizeText(expandTemplate(seg, ctx), 120)))
+    .filter(Boolean)
+    .join('/');
+}
+
 function urlBasename(u) {
   try {
     const url = new URL(u);
@@ -204,12 +256,13 @@ const QUEUE_KEY = 'pawchiveDlQueue';
 const DONE_KEY = 'pawchiveDlDone';
 const FOLDER_KEY = 'pawchiveFolderOwner';   // folderPath -> postId，防止不同帖子同名串档
 const OPTS_KEY = 'pawchiveLastOptions';     // 最近一次使用的选项（兜底）
+const PAUSE_KEY = 'pawchivePaused';         // 暂停状态：SW 重启后仍保持暂停，绝不自己续传
 
 const doneSet = new Set();
 const pendingSet = new Set();               // 排队中 + 在途的 uid（防止重复入队）
 const queue = [];
 let folderOwner = {};
-let lastOptions = { rename: true, root: '', scope: 'all', limit: 0, dateFrom: '', dateTo: '' };
+let lastOptions = { rename: true, root: '', scope: 'all', limit: 0, dateFrom: '', dateTo: '', imagesOnly: false, sameFolder: false, folderName: '' };
 
 let persistTimer = null;
 let doneDirty = [];
@@ -228,6 +281,12 @@ function schedulePersist() {
     persistTimer = null;
     chrome.storage.local.set({ [QUEUE_KEY]: queue.map((j) => ({ ...j })) }).catch(() => {});
   }, 400);
+}
+
+// 立即落盘（暂停/停止这类“用户要走开”的时刻不必等防抖）
+function flushPersist() {
+  if (persistTimer) { clearTimeout(persistTimer); persistTimer = null; }
+  return chrome.storage.local.set({ [QUEUE_KEY]: queue.map((j) => ({ ...j })) }).catch(() => {});
 }
 
 function markDone(uid) {
@@ -261,6 +320,7 @@ function refreshNextPending() {
 const state = {
   running: false,
   paused: false,
+  stopped: false,       // 停止闩锁：为 true 时不再派发任何任务
   pauseReason: '',
   queued: 0,
   sent: 0,
@@ -300,6 +360,23 @@ function cancelActiveDownloads() {
 
 // 爬取所在标签页（停止类操作时一并取消爬取）
 let crawlTabId = null;
+// 停止闩锁：记录被“停止”的爬取会话，之后同一会话迟到的帖子一律不再入队
+const blockedSessions = new Set();
+let lastSession = '';
+function blockSession(s) {
+  if (!s) return;
+  blockedSessions.add(s);
+  while (blockedSessions.size > 8) {
+    blockedSessions.delete(blockedSessions.values().next().value);
+  }
+}
+function setStopLatch() {
+  state.stopped = true;
+  blockSession(lastSession);
+}
+function clearStopLatch() {
+  state.stopped = false;   // 已拦截的旧会话仍留在 blockedSessions 里，迟到的帖子照样进不来
+}
 function cancelCrawl() {
   if (crawlTabId !== null) {
     try { chrome.tabs.sendMessage(crawlTabId, { type: 'pawchiveCrawlCancel' }).catch?.(() => {}); } catch (e) { /* ignore */ }
@@ -321,11 +398,17 @@ function isExpiredJob(job) {
   } catch (e) { return false; }
 }
 
-chrome.storage.local.get([QUEUE_KEY, DONE_KEY, FOLDER_KEY, OPTS_KEY]).then((vals) => {
+chrome.storage.local.get([QUEUE_KEY, DONE_KEY, FOLDER_KEY, OPTS_KEY, PAUSE_KEY]).then((vals) => {
   const saved = vals[QUEUE_KEY] || [];
   (vals[DONE_KEY] || []).forEach((u) => doneSet.add(u));
   if (vals[FOLDER_KEY] && typeof vals[FOLDER_KEY] === 'object') folderOwner = vals[FOLDER_KEY];
   if (vals[OPTS_KEY] && typeof vals[OPTS_KEY] === 'object') lastOptions = vals[OPTS_KEY];
+  // 暂停状态跟着队列一起持久化：SW 被回收后重新唤醒，不会把暂停悄悄变成“继续下载”
+  if (vals[PAUSE_KEY] && vals[PAUSE_KEY].paused) {
+    state.paused = true;
+    state.pauseReason = vals[PAUSE_KEY].reason || T('手动暂停', 'manual pause');
+    pushDiag({ type: 'paused', detail: T('Service Worker 重启：保持暂停状态，等待手动继续', 'Service worker restarted: stay paused until resumed') });
+  }
   if (Array.isArray(saved) && saved.length) {
     let resumed = 0;
     let expired = 0;
@@ -346,11 +429,14 @@ chrome.storage.local.get([QUEUE_KEY, DONE_KEY, FOLDER_KEY, OPTS_KEY]).then((vals
       if (!postStats.has(key)) postStats.set(key, { total, pending: total, done: 0, failed: 0, at: Date.now() });
     }
     chrome.storage.local.set({ [QUEUE_KEY]: [] }).catch(() => {});
+    // 恢复后同步界面计数（否则弹窗/监控窗显示“待下载 0”，其实队列里还有任务）
+    state.queued = queue.length;
+    refreshNextPending();
     if (expired) {
       pushDiag({ type: 'skipped', detail: T(`${expired} 个旧任务的下载链接已过期，已丢弃；请重新爬取该帖子`, `${expired} old tasks had expired download links and were dropped; re-crawl the post`) });
       state.lastError = T(`${expired} 个旧任务的链接已过期，请重新爬取`, `${expired} old tasks had expired links; re-crawl the post`);
     }
-    if (resumed) pump();
+    if (resumed && !state.paused) pump();   // 暂停中的队列只恢复不续传，等用户点「继续下载」
   }
 }).catch(() => {});
 
@@ -361,7 +447,7 @@ const CONCURRENCY = 2;    // 站方要求 ≤5 个活动下载，取保守值
 const BASE_INTERVAL_MS = globalThis.__pwTestFast ? 5 : 3000;
 const MAX_INTERVAL_MS = 12000;
 const COOLDOWN_STEPS = [60e3, 180e3, 300e3];
-const JOB_TIMEOUT_MS = { image: 3 * 60e3, txt: 60e3, video: 20 * 60e3 };
+const JOB_TIMEOUT_MS = { image: 3 * 60e3, txt: 60e3, video: 20 * 60e3, file: 20 * 60e3 };
 const MAX_ATTEMPTS = 5;
 const PAUSE_AFTER_FAILS = 10;
 
@@ -396,6 +482,7 @@ function noteSuccess() {
 }
 
 function enqueueJob(job) {
+  if (state.stopped) return false;   // 已停止：一个任务都不再入队
   const uid = jobUid(job);
   if (doneSet.has(uid) || pendingSet.has(uid)) { state.deduped++; return false; }
   pendingSet.add(uid);
@@ -458,11 +545,12 @@ async function pump() {
   ensureHeartbeat();
   const inflight = new Set();
   while (queue.length || inflight.size) {
-    if (state.paused) break;
+    if (state.paused || state.stopped) break;
     while (queue.length && inflight.size < CONCURRENCY) {
+      if (state.paused || state.stopped) break;
       const wait = Math.max(nextSlotAt, lastDispatch + dispatchInterval) - Date.now();
       if (wait > 0) await sleepMs(wait);
-      if (!queue.length || state.paused) break;
+      if (!queue.length || state.paused || state.stopped) break;
       const job = queue.shift();
       lastDispatch = Date.now();
       state.queued = queue.length;
@@ -492,6 +580,7 @@ function attemptDownload(job) {
       settled = true;
       if (onChange) chrome.downloads.onChanged.removeListener(onChange);
       if (cap) clearTimeout(cap);
+      // 超时=放弃跟踪该任务（按完成计），此时下载句柄一并释放，避免“已标记完成却又被取消”
       if (item.id !== null) unregisterActiveCancel('dl' + item.id);
       resolve({ outcome, error, id: item.id });
     };
@@ -512,6 +601,14 @@ function attemptDownload(job) {
           return;
         }
         item.id = id;
+        if (state.paused || state.stopped) {
+          // 回调回来时已经点了暂停/停止：立刻取消，别让这个文件落地
+          try { chrome.downloads.cancel(id); } catch (e) { /* ignore */ }
+          try { chrome.downloads.erase({ id }); } catch (e) { /* ignore */ }
+          item.status = 'interrupted';
+          finish('interrupted', state.stopped ? 'stopped' : 'paused');
+          return;
+        }
         item.status = 'downloading';
         registerActiveCancel('dl' + id, () => { try { chrome.downloads.cancel(id); } catch (e) { /* ignore */ } });
         const onState = (st, error) => {
@@ -583,6 +680,8 @@ async function saveViaOffscreen(b64, mime, filename) {
 // 回退路径：fetch 字节 → data: URL → downloadLocal
 function downloadLocal(dataUrl, filename) {
   return new Promise((resolve) => {
+    if (state.stopped) { resolve({ ok: false, acceptError: 'stopped' }); return; }
+    if (state.paused) { resolve({ ok: false, acceptError: 'paused' }); return; }
     let settled = false;
     let onChange = null;
     let locId = null;
@@ -604,6 +703,13 @@ function downloadLocal(dataUrl, filename) {
           return;
         }
         locId = id;
+        if (state.paused || state.stopped) {
+          // 暂停/停止后才拿到 id：立刻取消，避免 blob / data URL 落地
+          try { chrome.downloads.cancel(id); } catch (e) { /* ignore */ }
+          try { chrome.downloads.erase({ id }); } catch (e) { /* ignore */ }
+          finish({ ok: false, acceptError: state.stopped ? 'stopped' : 'paused' });
+          return;
+        }
         registerActiveCancel('loc' + id, () => { try { chrome.downloads.cancel(id); } catch (e) { /* ignore */ } });
         const onState = (st, error) => {
           if (st === 'complete') {
@@ -642,6 +748,8 @@ function downloadLocal(dataUrl, filename) {
 async function fetchBytes(job, onChunk, onProgress) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), 180e3);
+  const abortKey = 'fetch' + (++cancelSeq);
+  registerActiveCancel(abortKey, () => ac.abort());   // 暂停/停止时立即中断在途 fetch
   try {
     const res = await fetch(job.url, { credentials: 'omit', signal: ac.signal });
     if (!res.ok) return { ok: false, status: res.status };
@@ -668,6 +776,7 @@ async function fetchBytes(job, onChunk, onProgress) {
     return { ok: false, networkError: String(e && e.message || e) };
   } finally {
     clearTimeout(timer);
+    unregisterActiveCancel(abortKey);
   }
 }
 
@@ -682,6 +791,7 @@ function bytesToBase64(bytes) {
 
 // 回退：fetch 全量字节 → offscreen Blob URL 保存（跨浏览器文件名可靠）
 async function fetchAndSave(job, onProgress) {
+  if (state.stopped || state.paused) return { ok: false, stopped: true };   // 已停止/暂停：连请求都不发
   const chunks = [];
   const r = await fetchBytes(
     job,
@@ -690,6 +800,7 @@ async function fetchAndSave(job, onProgress) {
   );
   if (!r.ok) return r;
   if (r.received > 64 * 1024 * 1024) return { ok: false, tooBig: true };
+  if (state.stopped || state.paused) return { ok: false, stopped: true };   // 已停止/暂停：不再落地任何文件
   let all;
   if (chunks.length === 1) all = chunks[0];
   else {
@@ -711,11 +822,39 @@ const TRANSIENT_ERR_RE = /(NETWORK_|SERVER_UNREACHABLE|SERVER_FORBIDDEN|SERVER_T
 async function downloadJob(job) {
   const uid = jobUid(job);
   const gen = controlGen;                      // 捕获控制代（暂停/停止/重置会递增）
+  if (state.stopped) {                         // 停止后才轮到的任务：直接丢弃，不发任何请求
+    settlePost(job, true);
+    pendingSet.delete(uid);
+    pushDiag({ type: 'discarded', filename: job.filename });
+    return;
+  }
+  if (state.paused) {                          // 暂停后才轮到的任务：一个请求都不发，原样放回队首
+    queue.unshift(job);
+    state.queued = queue.length;
+    pendingSet.delete(uid);
+    refreshNextPending();
+    pushDiag({ type: 'paused', filename: job.filename });
+    return;
+  }
   const activeEntry = { filename: job.filename, received: 0, total: 0 };
   state.active.push(activeEntry);
   let requeued = false;
   try {
     for (let attempt = 1; ; attempt++) {
+      if (state.stopped || state.paused) {     // 重试退避期间点了停止/暂停：不再发起任何请求
+        if (state.paused && !state.stopped) {
+          queue.unshift(job);                  // 暂停：放回队首，续传时重下（不算失败）
+          state.queued = queue.length;
+          refreshNextPending();
+          pushItem({ filename: job.filename, kind: job.kind, status: 'sending' });
+          pushDiag({ type: 'paused', filename: job.filename });
+          return;
+        }
+        settlePost(job, true);
+        pushItem({ filename: job.filename, kind: job.kind, status: 'failed' });
+        pushDiag({ type: 'discarded', filename: job.filename });
+        return;
+      }
       let outcome = null;      // 'complete' | 'transient' | 'fatal'
       let errMsg = '';
       const progressCb = (received, total) => {
@@ -753,10 +892,12 @@ async function downloadJob(job) {
           }
           if (activeEntry.via !== T('直链+回退', 'direct+fallback') && item && item.bytesReceived === 0) activeEntry.via = T('直链', 'direct');
         } else if (r.outcome === 'timeout') {
-          // 超时：下载仍在进行，交由管理器收尾
+          // 超时：下载仍在进行，交由管理器收尾（取消句柄保留，暂停/停止仍能中断它）
           outcome = 'complete';
-        } else if (r.outcome === 'interrupted' && (gen !== controlGen || (TRANSIENT_ERR_RE.test(r.error || '') && !r.error.includes('SERVER_BAD_CONTENT')))) {
+        } else if (r.outcome === 'interrupted' && !state.paused && !state.stopped
+                   && (gen !== controlGen || (TRANSIENT_ERR_RE.test(r.error || '') && !r.error.includes('SERVER_BAD_CONTENT')))) {
           // 直链被站点拒绝/网络错误 → fetch-save 回退（fetch 头部修正更彻底）
+          // 暂停/停止导致的中断不走回退，直接由下面的控制代分支重新入队，避免暂停后还在发请求
           const fetched = await fetchAndSave(job, progressCb);
           if (fetched.ok) { outcome = 'complete'; activeEntry.via = T('直链+回退', 'direct+fallback'); }
           else if (fetched.networkError || fetched.acceptError) { outcome = 'transient'; errMsg = fetched.networkError || fetched.acceptError; }
@@ -842,12 +983,22 @@ function buildTxt(payload) {
     entries.forEach((e) => {
       const url = typeof e === 'string' ? e : e.url;
       const name = typeof e === 'string' ? '' : (e.filename ? `  (${e.filename})` : '');
-      L.push(`- ${url}${name}`);
+      const pwd = typeof e === 'string' ? '' : (e.password ? `  ${T('密码', 'password')}: ${e.password}` : '');
+      L.push(`- ${url}${name}${pwd}`);
     });
   };
+  // 附件：Downloads 区（已实际下载）+ 正文里的站外附件链接，按 URL 去重
+  const attachAll = [];
+  const attachSeen = new Set();
+  [...(payload.attach || []), ...((payload.links && payload.links.attach) || [])].forEach((e) => {
+    const u = typeof e === 'string' ? e : (e && e.url);
+    if (!u || attachSeen.has(u)) return;
+    attachSeen.add(u);
+    attachAll.push(e);
+  });
   section(T('云盘链接', 'Cloud storage links'), payload.links && payload.links.drive);
   section(T('视频链接', 'Video links'), payload.links && payload.links.video);
-  section(T('其他附件', 'Other attachments'), payload.links && payload.links.attach);
+  section(T('附件', 'Attachments'), attachAll);
   return L.join('\r\n') + '\r\n';
 }
 
@@ -873,17 +1024,54 @@ function resolveFolder(baseFolder, postId) {
   return `${baseFolder} [${pid}]`;
 }
 
-function enqueuePost(payload, options) {
+function enqueuePost(payload, options, session) {
   if (!payload || payload.kind !== 'post') return { error: T('无效的帖子数据', 'Invalid post data') };
+  // 停止后同一爬取会话迟到的帖子：一律拒绝，绝不重新开始下载
+  if (session && blockedSessions.has(session)) {
+    return { ok: false, stopped: true, error: T('已停止下载', 'Stopped') };
+  }
+  // 新的入队动作（新会话 / 弹窗单帖下载）= 明确要下载，解除停止闩锁
+  if (state.stopped) clearStopLatch();
   const opts = options || lastOptions || {};
   const rename = opts.rename !== false;            // 默认开启重命名
   const root = opts.root || '';
+  // 只下载图片（跳过视频、附件与 links.txt）；「同一文件夹」只在只下载图片时才有意义
+  const imagesOnly = !!opts.imagesOnly;
+  const sameFolder = imagesOnly && !!opts.sameFolder;
 
   const author = sanitizeText(payload.author, 80) || 'unknown-author';
   const titlePart = sanitizeText(payload.title, 80) || `post-${payload.postId || Date.now()}`;
   const sub = payload.date ? `${payload.date}-${titlePart}` : titlePart;
   const baseFolder = joinPath([root, author, sub]);
-  const folder = resolveFolder(baseFolder, payload.postId);
+  // 同一文件夹模式：目录名用用户自定义的名字，留空就用作者 ID（如 patreon-kalina）
+  const authorFolderId = sanitizeText(opts.authorId || payload.author, 80) || author;
+  const customFolder = sanitizeText(opts.folderName, 80);
+
+  // 自定义命名规则：只有显式开启且模板非空时才生效，否则完全走默认规则
+  const namingOn = !!opts.naming;
+  const folderTpl = namingOn ? String(opts.folderTemplate || '').trim() : '';
+  const rawFileTpl = namingOn ? String(opts.fileTemplate || '').trim() : '';
+  // 文件名模板没有 {index} 就自动补 -序号：一个帖子里 N 张图绝不能落到同一个名字上
+  const fileTpl = rawFileTpl ? (/\{index\}/.test(rawFileTpl) ? rawFileTpl : rawFileTpl + '-{index}') : '';
+  const namingCtx = namingContext(payload, { authorId: authorFolderId });
+
+  const folder = (() => {
+    if (folderTpl) {
+      const expanded = expandFolderTemplate(folderTpl, namingCtx);
+      if (expanded) {
+        const full = joinPath([root, expanded]);
+        // 模板没写按帖子区分的占位符 → 不同帖子会挤进同一目录，自动加 [帖子ID] 防串档
+        return TPL_POST_RE.test(folderTpl) ? full : resolveFolder(full, payload.postId);
+      }
+    }
+    if (sameFolder) return joinPath([root, customFolder || authorFolderId]);
+    return resolveFolder(baseFolder, payload.postId);
+  })();
+
+  // 同目录下不同帖子的图片会重名（1.jpeg / 2.jpeg），加「日期-帖子ID」前缀保证唯一
+  // （默认命名、以及「同一文件夹 + 模板里没有按帖子区分的占位符」时才加）
+  const postPrefix = [(payload.date || ''), String(payload.postId || '')].filter(Boolean).join('-') + '-';
+  const usePostPrefix = sameFolder && (!fileTpl || !TPL_POST_RE.test(fileTpl));
   // 每一帖一个 key，供内容脚本等待“这一帖下载完再抓下一帖”
   const postKey = 'p' + (++postSeq) + '-' + (payload.postId || 'x') + '-' + Date.now().toString(36);
 
@@ -896,27 +1084,57 @@ function enqueuePost(payload, options) {
       ];
   const inMedia = new Set(ordered.map((m) => m.url));
   (payload.videos || []).forEach((v) => { if (v && v.url && !inMedia.has(v.url)) ordered.push({ ...v, kind: 'video', ext: v.ext || urlExt(v.url, 'mp4') }); });
-  ((payload.links && payload.links.video) || []).forEach((v) => { if (v && v.url && !inMedia.has(v.url)) ordered.push({ ...v, kind: 'video' }); });
+  ((payload.links && payload.links.video) || []).forEach((v) => { if (v && v.url && !inMedia.has(v.url)) ordered.push({ ...v, kind: 'video', ext: (v && v.ext) || urlExt(v.url, 'mp4') }); });
   const seenAll = new Set();
   ordered = ordered.filter((m) => (m && m.url && !seenAll.has(m.url)) ? (seenAll.add(m.url), true) : false);
 
+  // 只下载图片：视频、附件（kind=file）全部剔除，也不再生成 links.txt
+  if (imagesOnly) ordered = ordered.filter((m) => m && m.kind === 'image');
+
   let added = 0;
+  const counts = { image: 0, video: 0, file: 0 };
+  // 编号只作用于图片/视频；附件（kind=file）始终保留原始文件名
+  const numberedTotal = ordered.filter((m) => m && m.kind !== 'file').length;
+  let numberedIdx = 0;
 
   ordered.forEach((m, i) => {
-    if (rename) {
-      // 统一编号：1 / 01 / 001（扩展名保留），文件夹内不出现任何原始文件名
-      const ext = sanitizeText(m.ext || urlExt(m.url, 'bin'), 8) || 'bin';
-      if (enqueueJob({ url: m.url, filename: `${folder}/${padIndex(i + 1, ordered.length)}.${ext}`, kind: m.kind || 'image', postKey })) added++;
+    const kind = m.kind === 'video' || m.kind === 'file' ? m.kind : 'image';
+    const ext = sanitizeText(m.ext || urlExt(m.url, kind === 'video' ? 'mp4' : kind === 'file' ? 'bin' : 'jpg'), 8) || 'bin';
+    if (kind === 'file') {
+      // 附件按原文件名下载（不套用图片的编号重命名规则）
+      const base = m.filename || urlBasename(m.url) || `attachment-${i + 1}`;
+      if (enqueueJob({ url: m.url, filename: `${folder}/${sanitizeFilename(base, `attachment-${i + 1}`, ext)}`, kind, postKey })) {
+        added++; counts.file++;
+      }
+      return;
+    }
+    if (rename || fileTpl) {
+      numberedIdx++;
+      const idx = padIndex(numberedIdx, numberedTotal);
+      if (fileTpl) {
+        // 自定义文件名：模板展开 → 清理 → 扩展名兜底（模板里写了 {ext} 就以模板为准）
+        const base = String(m.filename || urlBasename(m.url) || '');
+        const nameOnly = base.replace(/\.[A-Za-z0-9]{1,6}$/, '');
+        const raw = expandTemplate(fileTpl, Object.assign({}, namingCtx, { index: idx, name: nameOnly, ext }));
+        let name = tidyName(sanitizeText(raw, 150)) || idx;
+        if (!/\{ext\}/.test(fileTpl) || !/\.[A-Za-z0-9]{1,6}$/.test(name)) name = `${name}.${ext}`;
+        const prefix = usePostPrefix ? postPrefix : '';
+        if (enqueueJob({ url: m.url, filename: `${folder}/${prefix}${name}`, kind, postKey })) { added++; counts[kind]++; }
+      } else {
+        // 统一编号：1 / 01 / 001（扩展名保留），文件夹内不出现任何原始文件名
+        if (enqueueJob({ url: m.url, filename: `${folder}/${usePostPrefix ? postPrefix : ''}${idx}.${ext}`, kind, postKey })) { added++; counts[kind]++; }
+      }
     } else {
       const base = m.filename || urlBasename(m.url) || `file-${i + 1}`;
-      const ext = m.ext || urlExt(m.url, 'bin');
-      if (enqueueJob({ url: m.url, filename: `${folder}/${sanitizeFilename(base, `file-${i + 1}`, ext)}`, kind: m.kind || 'image', postKey })) added++;
+      const prefix = usePostPrefix ? postPrefix : '';
+      if (enqueueJob({ url: m.url, filename: `${folder}/${prefix}${sanitizeFilename(base, `file-${i + 1}`, ext)}`, kind, postKey })) { added++; counts[kind]++; }
     }
   });
 
-  // 网盘 / 视频链接 / 附件 → links.txt
+  // 网盘 / 视频链接 / 附件 → links.txt（只下载图片时不生成）
   const links = payload.links || {};
-  if ((links.drive && links.drive.length) || (links.video && links.video.length) || (links.attach && links.attach.length)) {
+  if (!imagesOnly && ((links.drive && links.drive.length) || (links.video && links.video.length)
+      || (links.attach && links.attach.length) || (payload.attach && payload.attach.length))) {
     const txt = buildTxt(payload);
     const b64 = bytesToBase64(new TextEncoder().encode(txt));
     if (enqueueJob({
@@ -939,8 +1157,9 @@ function enqueuePost(payload, options) {
     ok: true,
     postKey,
     folder,
-    images: (payload.images || []).length,
-    videos: (payload.videos || []).length,
+    images: counts.image,
+    videos: counts.video,
+    files: counts.file,
     jobs: added
   };
 }
@@ -950,27 +1169,32 @@ function enqueuePost(payload, options) {
 function doPauseQueue() {
   controlGen++;
   state.paused = true;
-  pushDiag({ type: 'action', detail: T('暂停下载（在途已中断）', 'Pause requested (in-flight downloads cancelled)') });
+  pushDiag({ type: 'action', detail: T('暂停下载（在途已中断，暂停状态已保存）', 'Pause requested (in-flight cancelled, pause state saved)') });
   state.pauseReason = T('手动暂停', 'manual pause');
   cancelActiveDownloads();   // 立即中断在途下载（中断的任务重新入队，续传时重下）
-  schedulePersist();
+  flushPersist();            // 暂停瞬间就把队列写到 storage，关浏览器/重启都不丢
+  // 暂停状态持久化：SW 被回收再唤醒时仍然是暂停，不会自己接着下
+  chrome.storage.local.set({ [PAUSE_KEY]: { paused: true, reason: state.pauseReason, at: Date.now() } }).catch(() => {});
   return { ok: true, queued: queue.length };
 }
 
 function doResumeQueue() {
   state.paused = false;
+  clearStopLatch();          // 继续 = 解除停止闩锁（否则新任务无法入队）
   pushDiag({ type: 'action', detail: T('继续下载', 'Resume requested') });
   state.pauseReason = '';
   consecutiveJobFailures = 0;
   cooldownIndex = 0;
   dispatchInterval = BASE_INTERVAL_MS;
   nextSlotAt = 0;
+  chrome.storage.local.remove(PAUSE_KEY).catch(() => {});
   pump();
   return { ok: true, queued: queue.length };
 }
 
 function doStopQueue() {
   controlGen++;
+  setStopLatch();                     // 先上闩：同一爬取会话迟到的帖子不再入队，pump 也不再派发
   pushDiag({ type: 'action', detail: T('结束下载（队列已清空）', 'Stop requested (queue cleared)') });
   for (const j of queue) settlePost(j, true);
   queue.length = 0;
@@ -978,15 +1202,16 @@ function doStopQueue() {
   state.queued = 0;
   state.paused = false;
   state.pauseReason = '';
-  cancelActiveDownloads();            // 立即中断在途下载（被停止的任务直接丢弃）
+  cancelActiveDownloads();            // 立即中断在途下载（含在途 fetch 与 blob 落地）
   cancelCrawl();                      // 一并取消爬取
-  chrome.storage.local.remove(QUEUE_KEY).catch(() => {});
+  chrome.storage.local.remove([QUEUE_KEY, PAUSE_KEY]).catch(() => {});
   refreshNextPending();
   return { ok: true, stopped: true };
 }
 
 function doResetRecords() {
   controlGen++;
+  setStopLatch();
   pushDiag({ type: 'action', detail: T('清空下载记录', 'Download records cleared') });
   doneSet.clear();
   folderOwner = {};
@@ -1002,7 +1227,7 @@ function doResetRecords() {
   state.items.length = 0; state.lastError = '';
   state.paused = false; state.pauseReason = '';
   failedJobs.length = 0;
-  chrome.storage.local.remove([QUEUE_KEY, DONE_KEY, FOLDER_KEY]).catch(() => {});
+  chrome.storage.local.remove([QUEUE_KEY, DONE_KEY, FOLDER_KEY, PAUSE_KEY]).catch(() => {});
   // 同步清除浏览器下载历史中本插件产生的记录
   try {
     chrome.downloads.erase({ urlRegex: 'pawchive|^data:' }, () => void chrome.runtime.lastError);
@@ -1059,7 +1284,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       lastOptions = msg.options;
       chrome.storage.local.set({ [OPTS_KEY]: msg.options }).catch(() => {});
     }
-    sendResponse(enqueuePost(msg.payload, msg.options || lastOptions));
+    if (msg.session) lastSession = msg.session;   // 记录当前爬取会话（停止时据此拦截迟到帖子）
+    sendResponse(enqueuePost(msg.payload, msg.options || lastOptions, msg.session || ''));
     return;
   }
   if (msg.type === 'pawchivePauseQueue') { sendResponse(doPauseQueue()); return; }

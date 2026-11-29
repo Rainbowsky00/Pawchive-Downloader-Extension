@@ -5,25 +5,62 @@ A browser extension (Chrome / Edge, Manifest V3) that archives posts from
 original images and videos, automatic folders, cloud-drive link collection, and
 reliable filenames even when other download extensions are installed.
 
+> 📖 **中文文档**：[自定义下载模块说明](docs/custom-download-guide.md) ——
+> 每个下载开关分别是什么意思、什么时候生效、彼此怎么组合，以及文件夹 / 文件名模板的全部占位符。
+
+## Documentation
+
+| 文档 | 内容 |
+|---|---|
+| [自定义下载模块说明](docs/custom-download-guide.md) | 只下载图片 / 同一文件夹 / 重命名 / 自定义命名规则 / 每帖间隔 / 筛选日期，逐个模块解释 + 优先级 + 常见问题 |
+| [docs/RELEASE_NOTES_v1.8.0.md](docs/RELEASE_NOTES_v1.8.0.md) | 1.8.0 变更清单 |
+| [PRIVACY.md](PRIVACY.md) | 权限用途与数据处理 |
+
 ## Features
 
 - **Original files only** — reads the post's file links and skips lazy-loaded thumbnails.
 - **Automatic folders** — `Author/YYYY-MM-DD-Post title/`, with emoji and
   Windows-invalid characters removed from titles.
+- **Custom naming rules (optional)** — one switch opens a folder template and a filename template,
+  both built from clickable placeholders (`{authorId} {author} {date} {year} {month} {day} {title}
+  {postId}` for folders; `{index} {name} {ext}` plus the date/title tokens for filenames), e.g.
+  `{authorId}/{year}年{month}月/{title}` + `{date}_{index}`. Only naming is configurable — the
+  download root, drive letters and absolute paths are not exposed, and `..` is stripped per segment.
+  A template without `{index}` gets `-index` appended; `{ext}` is appended when omitted; a folder
+  template with no per-post token gets a ` [postId]` suffix. Attachments always keep their original
+  names. Leave it off and nothing changes.
+  → Full walkthrough with every placeholder and example: [docs/custom-download-guide.md](docs/custom-download-guide.md)
 - **Numbered media** — `1–9`, `01–99` or `001–999` depending on the total count;
-  videos are numbered together with images in page order.
+  videos are numbered together with images in page order. Attachments (zip/rar/psd/…)
+  always keep their original filename and are not counted in the numbering.
 - **links.txt** — collects cloud-drive links (Dropbox, Google Drive, Mega, Terabox,
-  OneDrive, PikPak, synology.me, …), video links and other attachments found in the
-  post body. Videos are downloaded as well.
-- **Post picker** — on author pages, tick the posts you want from the current page,
-  or click **Load all pages** to list every post; only the selected posts are downloaded.
+  OneDrive, PikPak, synology.me, …) and video links found in the post body. Files from
+  the post's **Downloads** section are downloaded too, and archive passwords are written
+  into links.txt.
+- **In-page post picker** — on author pages, click **Select posts to download on this page**:
+  the popup closes, every post card gets a checkbox, and a floating bar (bottom-right) does
+  this page / all pages / clear / start / stop. Tick exactly the posts you want while seeing
+  their covers, titles and dates in place.
+- **Whole-author batch** — **Download all posts of this author** walks every pagination page.
+  Tick **Images only** to skip videos, attachments and links.txt; tick
+  **Put all images in one folder** to collect that author's images in a single folder, with
+  `date-postId-index` filenames so posts never overwrite each other. The folder is named after
+  the author ID (`patreon-kalina/`) unless you type your own name in the **Folder name** field.
+  Both switches apply to author-page batches and the in-page picker,
+  not to **Download this post**.
 - **One post at a time** — each post is fetched, downloaded and finished before the next
   post is started, so downloads begin immediately instead of waiting for every link to
   be collected first.
-- **Author pages** — crawl the current page or all pages (`?o=` pagination),
-  with an optional publish-date range filter and per-post delay.
+- **Author pages** — select this page or all pages (`?o=` pagination) from the floating
+  bar, with per-post delay; the publish-date filter lives in the popup's common options.
 - **Queue controls** — pause / resume / stop, live per-file progress, retries,
-  rate-limit cooldown, and a separate monitor window with diagnostics.
+  rate-limit cooldown, and a separate monitor window with diagnostics. **Pause really pauses**:
+  in-flight downloads are cancelled, tasks in retry backoff issue no further requests, and the
+  paused flag is stored with the queue, so a recycled service worker or a browser restart stays
+  paused until you press Resume. **Stop means stop**:
+  the queue is cleared, in-flight downloads and fallback fetches are aborted, the page-side
+  crawl is cancelled, and posts still being fetched at that moment are never enqueued
+  (late enqueue requests from the stopped crawl are rejected — nothing restarts by itself).
 - **Edge-safe filenames** — the extension registers as the filename provider; if
   another download extension overrides names, the UI tells you how to fix it.
 - **Bilingual UI** — Simplified Chinese for `zh-CN`/`zh-Hans`; English for every
@@ -45,10 +82,12 @@ Browser download folder/
    └─ YYYY-MM-DD-Post title/
       ├─ 1.jpeg / 01.jpeg / 001.jpeg
       ├─ 6.mp4 / 02.mp4
+      ├─ 261129 kalina.zip      (attachments keep their original name)
       └─ links.txt
 ```
 
-Padding width is based on the total media count:
+Padding width is based on the total number of images and videos (attachments are excluded
+from the numbering and always keep the filename the site provides):
 
 | Total | Names |
 |---|---|
@@ -56,7 +95,17 @@ Padding width is based on the total media count:
 | 10 – 99 | `01` … `99` |
 | 100 – 999 | `001` … `999` |
 
-An optional **root folder** prefix can be set in the popup.
+With **Images only + Put all images in one folder** on an author page, the layout becomes a
+single folder — named after the author ID by default, or after whatever you type in the
+**Folder name** field:
+
+```
+Browser download folder/
+└─ patreon-kalina/        (or "Kalina favorites/")
+   ├─ 2026-11-09-174845157-01.jpeg
+   ├─ 2026-11-09-174845157-02.jpeg
+   └─ 2026-11-10-174850000-01.jpeg
+```
 
 ## Permissions
 
@@ -88,7 +137,7 @@ allowed to access and archive, and respect the rights of the original creators.
 ## Development
 
 ```bash
-# Offline unit tests (filename/queue logic, 43 checks)
+# Offline unit tests (filename/queue logic, 65 checks)
 node test_background.js
 
 # Browser probes (load the unpacked extension via CDP, Edge/Chrome)
@@ -97,7 +146,9 @@ PW_NOISY=1 node test/sw_download_probe.mjs edge   # with a conflicting extension
 node test/scan_id_probe.mjs <author-url>      # author-ID detection
 node test/lang_probe.mjs                      # zh-CN / zh-TW / en-US UI language
 node test/local_sequential_probe.mjs          # post picker + per-post pipeline (local fixture)
-node test/popup_selection_probe.mjs           # popup checkbox UI
+node test/popup_selection_probe.mjs           # popup checkbox UI + folder-name field + naming rules
+node test/local_images_probe.mjs              # images-only batch, custom folder, naming templates, pause / SW restart
+node test/popup_ids_check.js                  # popup HTML ids vs JS references
 
 # Build a store package (excludes test/ and docs/, single manifest.json)
 python build_store_zip.py

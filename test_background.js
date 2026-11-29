@@ -371,6 +371,161 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   const ts1 = globalThis.__bg.postStats.get(tracked.postKey);
   eq([ts1.pending, ts1.done, ts1.failed], [0, 3, 0], '该帖全部完成后 pending=0');
 
+  /* 13. 只下载图片 / 图片统一存到作者 ID 文件夹 */
+  const imgPayload = {
+    kind: 'post', service: 'patreon', userId: '1', postId: '999',
+    author: 'Kouki', title: 'Only images', date: '2026-03-01',
+    images: [
+      { url: 'https://n1.pawchive.pw/data/b/1.jpeg?f=a1.jpeg', filename: 'a1.jpeg', ext: 'jpeg' },
+      { url: 'https://n1.pawchive.pw/data/b/2.jpeg?f=a2.jpeg', filename: 'a2.jpeg', ext: 'jpeg' }
+    ],
+    videos: [{ url: 'https://n1.pawchive.pw/data/b/3.mp4?f=c.mp4', filename: 'c.mp4' }],
+    attach: [{ url: 'https://n1.pawchive.pw/data/b/4.zip?f=z.zip', filename: 'z.zip' }],
+    links: { drive: ['https://mega.nz/file/x'], video: [], attach: [] }
+  };
+
+  clearDone();
+  captured.length = 0;
+  enqueuePost(imgPayload, { rename: true, imagesOnly: true, sameFolder: true, authorId: 'patreon-kouki' });
+  await drain();
+  eq(captured.map(c => c.filename), [
+    'patreon-kouki/2026-03-01-999-1.jpeg',
+    'patreon-kouki/2026-03-01-999-2.jpeg'
+  ], '只下载图片 + 同一文件夹：只入队图片，目录=作者 ID，文件名带日期-帖子ID 前缀');
+
+  clearDone();
+  captured.length = 0;
+  enqueuePost(imgPayload, { rename: true, imagesOnly: true, sameFolder: false });
+  await drain();
+  eq(captured.map(c => c.filename), [
+    'Kouki/2026-03-01-Only images/1.jpeg',
+    'Kouki/2026-03-01-Only images/2.jpeg'
+  ], '只下载图片（不同一文件夹）：仍按帖子目录归档，且不生成 links.txt');
+
+  /* 13. 暂停即全停：暂停期间入队也不发起任何下载，暂停状态持久化 */
+  clearDone();
+  captured.length = 0;
+  dlState.fireState = null;
+  dlState.hold = false;
+  globalThis.__pawchiveBg.pause();
+  const beforePause = captured.length;
+  enqueuePost(smallPayload, { rename: false, root: '' });
+  await sleepMsWrap(150);
+  eq(captured.length, beforePause, '暂停期间入队的帖子不会发起下载');
+  eq(globalThis.__pawchiveBg.getState().queued, 3, '任务留在队列里等继续');
+  eq(memStorage.data.pawchivePaused && memStorage.data.pawchivePaused.paused, true,
+    '暂停状态写入 storage（SW 重启后不会自动续传）');
+  globalThis.__pawchiveBg.resume();
+  await drain();
+  eq(captured.length - beforePause, 3, '继续后按队列补齐');
+  eq(memStorage.data.pawchivePaused === undefined, true, '继续后清掉暂停状态');
+
+  /* 14. 图片统一文件夹：自定义文件夹名 */
+  clearDone();
+  captured.length = 0;
+  enqueuePost(imgPayload, { rename: true, imagesOnly: true, sameFolder: true, folderName: '我的图集', authorId: 'patreon-kouki' });
+  await drain();
+  eq(captured.map(c => c.filename), [
+    '我的图集/2026-03-01-999-1.jpeg',
+    '我的图集/2026-03-01-999-2.jpeg'
+  ], '自定义文件夹名生效（不再用作者 ID）');
+
+  clearDone();
+  captured.length = 0;
+  enqueuePost(imgPayload, { rename: true, imagesOnly: true, sameFolder: true, folderName: 'a/b:c*?', authorId: 'patreon-kouki' });
+  await drain();
+  eq(captured.map(c => c.filename), [
+    'a b c/2026-03-01-999-1.jpeg',
+    'a b c/2026-03-01-999-2.jpeg'
+  ], '文件夹名里的非法字符被清理成空格（不会多出层级）');
+
+  clearDone();
+  captured.length = 0;
+  enqueuePost(imgPayload, { rename: true, imagesOnly: true, sameFolder: true, folderName: '   ', authorId: 'patreon-kouki' });
+  await drain();
+  eq(captured.map(c => c.filename)[0], 'patreon-kouki/2026-03-01-999-1.jpeg', '留空/全空格回退到作者 ID');
+
+  /* 15. 自定义命名规则：文件夹模板 */
+  clearDone();
+  captured.length = 0;
+  enqueuePost(imgPayload, {
+    rename: true, imagesOnly: true, naming: true,
+    folderTemplate: '{authorId}/{year}年{month}月/{date}-{title}', authorId: 'patreon-kouki'
+  });
+  await drain();
+  eq(captured.map(c => c.filename), [
+    'patreon-kouki/2026年03月/2026-03-01-Only images/1.jpeg',
+    'patreon-kouki/2026年03月/2026-03-01-Only images/2.jpeg'
+  ], '文件夹模板：多级目录 + 年月日/标题占位符');
+
+  clearDone();
+  captured.length = 0;
+  enqueuePost(imgPayload, {
+    rename: true, imagesOnly: true, naming: true,
+    folderTemplate: '../{authorId}/..', authorId: 'patreon-kouki'
+  });
+  await drain();
+  eq(captured.map(c => c.filename)[0], 'patreon-kouki/1.jpeg', '文件夹模板不能越界（.. 段被丢弃）');
+
+  // 模板里没有按帖子区分的占位符 → 不同帖子自动加 [帖子ID]，防止混档
+  const imgPayload2 = JSON.parse(JSON.stringify(imgPayload));
+  imgPayload2.postId = '1000';
+  clearDone();
+  captured.length = 0;
+  enqueuePost(imgPayload2, { rename: true, imagesOnly: true, naming: true, folderTemplate: '{authorId}', authorId: 'patreon-kouki' });
+  await drain();
+  eq(captured.map(c => c.filename)[0], 'patreon-kouki [1000]/1.jpeg', '文件夹模板没有按帖区分的占位符：自动加 [帖子ID]');
+
+  /* 16. 自定义命名规则：文件名模板 */
+  clearDone();
+  captured.length = 0;
+  enqueuePost(imgPayload, {
+    rename: true, imagesOnly: true, naming: true,
+    fileTemplate: '{date}_{postId}_{index}', authorId: 'patreon-kouki'
+  });
+  await drain();
+  eq(captured.map(c => c.filename), [
+    'Kouki/2026-03-01-Only images/2026-03-01_999_1.jpeg',
+    'Kouki/2026-03-01-Only images/2026-03-01_999_2.jpeg'
+  ], '文件名模板：日期 + 帖子ID + 序号，扩展名自动补');
+
+  clearDone();
+  captured.length = 0;
+  enqueuePost(imgPayload, { rename: true, imagesOnly: true, naming: true, fileTemplate: '{index}.{ext}', authorId: 'patreon-kouki' });
+  await drain();
+  eq(captured.map(c => c.filename)[0], 'Kouki/2026-03-01-Only images/1.jpeg', '模板里写了 {ext} 就不重复补扩展名');
+
+  clearDone();
+  captured.length = 0;
+  enqueuePost(imgPayload, { rename: true, imagesOnly: true, naming: true, fileTemplate: '{title}', authorId: 'patreon-kouki' });
+  await drain();
+  eq(captured.map(c => c.filename), [
+    'Kouki/2026-03-01-Only images/Only images-1.jpeg',
+    'Kouki/2026-03-01-Only images/Only images-2.jpeg'
+  ], '模板里没有 {index}：自动补 -序号，避免同帖图片互相覆盖');
+
+  clearDone();
+  captured.length = 0;
+  enqueuePost(imgPayload, { rename: true, imagesOnly: true, naming: true, fileTemplate: '{name}', authorId: 'patreon-kouki' });
+  await drain();
+  eq(captured.map(c => c.filename), [
+    'Kouki/2026-03-01-Only images/a1-1.jpeg',
+    'Kouki/2026-03-01-Only images/a2-2.jpeg'
+  ], '文件名模板 {name}：用原始文件名（不含扩展名），并补序号防重名');
+
+  /* 17. 关闭命名规则时模板一律不生效 */
+  clearDone();
+  captured.length = 0;
+  enqueuePost(imgPayload, {
+    rename: true, imagesOnly: true, naming: false,
+    folderTemplate: '{postId}', fileTemplate: '{title}_{index}', authorId: 'patreon-kouki'
+  });
+  await drain();
+  eq(captured.map(c => c.filename), [
+    'Kouki/2026-03-01-Only images/1.jpeg',
+    'Kouki/2026-03-01-Only images/2.jpeg'
+  ], '未勾选命名规则：模板被忽略，按默认规则命名');
+
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exitCode = fail ? 1 : 0;
 })().catch((e) => { console.error('TEST FATAL', e); process.exit(1); });
