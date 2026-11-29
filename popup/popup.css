@@ -114,6 +114,16 @@ input[type="text"], input[type="number"] {
   font: inherit;
 }
 
+input[type="date"] {
+  background: #1a1e26;
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 3px 6px;
+  font: inherit;
+  font-size: 12px;
+}
+
 input[type="text"]:focus, input[type="number"]:focus {
   outline: none;
   border-color: var(--accent);
@@ -123,6 +133,32 @@ input[type="text"]:focus, input[type="number"]:focus {
 
 .hint { font-size: 11px; color: var(--dim); margin-top: 4px; }
 .hint code { color: var(--accent); word-break: break-all; }
+
+.dir-text { white-space: pre-line; word-break: break-all; }
+
+/* 命名规则：可点选的占位符 */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 3px 0 2px;
+}
+
+.chips .chip {
+  font-size: 10px;
+  line-height: 16px;
+  color: var(--dim);
+  background: #1a1e26;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 0 7px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.chips .chip:hover { color: var(--accent); border-color: var(--accent); }
+
+#tplPreview { color: var(--accent); word-break: break-all; }
 
 .btns { display: flex; gap: 8px; margin-top: 8px; }
 
@@ -192,6 +228,15 @@ button:disabled { opacity: .5; cursor: default; }
   margin: 6px 0;
   font-size: 12px;
   color: #ffd479;
+}
+
+/* 版本号固定在弹窗右下角 */
+.foot {
+  margin-top: 8px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--dim);
+  user-select: none;
 }
 
 

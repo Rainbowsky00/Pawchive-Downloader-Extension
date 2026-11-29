@@ -81,7 +81,7 @@
     if (st.paused) {
       els.pausedBox.classList.remove('hidden');
       els.pausedText.textContent = `已暂停：${st.pauseReason || '手动暂停'}。` +
-        `\n剩余 ${st.queued} 个任务已保存，处理后点「继续」即可续传。`;
+        `\n在途下载已中断，剩余 ${st.queued} 个任务已保存，点「继续」才会继续。`;
       els.btnPause.disabled = true;
       els.btnResume2.classList.remove('hidden');
     } else {

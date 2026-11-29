@@ -70,11 +70,13 @@ const ev = async (expr, sid) => {
     await sleep(1800);
     const r = await ev(`({
       pageKind: document.getElementById('pageKind')?.textContent,
-      dirText: document.getElementById('dirText')?.textContent,
+      dirText: document.getElementById('dirText2')?.textContent,
+      verText: document.getElementById('verText')?.textContent,
       version: chrome.runtime.getManifest().version
     })`, sid);
     log('popup:', JSON.stringify(r));
-    if (r.version !== '1.6.0') { log('!! 版本不是 1.6.0'); fail++; }
+    if (r.version !== '1.8.0') { log('!! 版本不是 1.8.0'); fail++; }
+    if (r.verText !== 'v' + r.version) { log('!! 版本号未渲染在右下角'); fail++; }
     if (!r.dirText) { log('!! 保存位置文本未渲染'); fail++; }
     await send('Target.closeTarget', { targetId: t.targetId });
   }

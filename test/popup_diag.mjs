@@ -60,7 +60,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     return {
       pageKind: q('pageKind').textContent,
       errorBox: q('errorBox').classList.contains('hidden') ? null : q('errorBox').textContent.slice(0, 120),
-      dirText: q('dirText').textContent.slice(0, 100),
+      dirText2: q('dirText2').textContent.slice(0, 100),
       ver: q('verText').textContent,
       savezoneCards: !!document.querySelector('#cardsBox .savezone')
     };

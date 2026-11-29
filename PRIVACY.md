@@ -17,7 +17,7 @@ The extension **does not collect, transmit, sell or share personal data**.
 
 The extension uses the browser's local extension storage for:
 
-- UI options (root folder name, rename on/off, crawl delay, date range).
+- UI options (rename on/off, crawl delay, date filter, images-only / single-folder toggles).
 - The pending download queue and completed-file records (to resume and avoid duplicates).
 - The last known download folder path (display only).
 
