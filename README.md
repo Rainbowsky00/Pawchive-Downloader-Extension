@@ -5,30 +5,29 @@ A browser extension (Chrome / Edge, Manifest V3) that archives posts from
 original images and videos, automatic folders, cloud-drive link collection, and
 reliable filenames even when other download extensions are installed.
 
-> 📖 **中文文档**：[自定义下载模块说明](docs/custom-download-guide.md) ——
-> 每个下载开关分别是什么意思、什么时候生效、彼此怎么组合，以及文件夹 / 文件名模板的全部占位符。
-
 ## Documentation
 
-| 文档 | 内容 |
+| Document | What it covers |
 |---|---|
-| [自定义下载模块说明](docs/custom-download-guide.md) | 只下载图片 / 同一文件夹 / 重命名 / 自定义命名规则 / 每帖间隔 / 筛选日期，逐个模块解释 + 优先级 + 常见问题 |
-| [docs/RELEASE_NOTES_v1.8.0.md](docs/RELEASE_NOTES_v1.8.0.md) | 1.8.0 变更清单 |
-| [PRIVACY.md](PRIVACY.md) | 权限用途与数据处理 |
+| [Custom download modules](docs/custom-download-guide.md) | Every download switch explained — images only, one folder for all images, rename files, custom naming rules, per-post delay, date filter — plus priority rules, combination examples and FAQ |
+| [Release notes v1.8.0](docs/RELEASE_NOTES_v1.8.0.md) | Full 1.8.0 change list |
+| [PRIVACY.md](PRIVACY.md) | Permission usage and data handling |
 
 ## Features
 
 - **Original files only** — reads the post's file links and skips lazy-loaded thumbnails.
 - **Automatic folders** — `Author/YYYY-MM-DD-Post title/`, with emoji and
   Windows-invalid characters removed from titles.
-- **Custom naming rules (optional)** — one switch opens a folder template and a filename template,
-  both built from clickable placeholders (`{authorId} {author} {date} {year} {month} {day} {title}
-  {postId}` for folders; `{index} {name} {ext}` plus the date/title tokens for filenames), e.g.
-  `{authorId}/{year}年{month}月/{title}` + `{date}_{index}`. Only naming is configurable — the
-  download root, drive letters and absolute paths are not exposed, and `..` is stripped per segment.
-  A template without `{index}` gets `-index` appended; `{ext}` is appended when omitted; a folder
-  template with no per-post token gets a ` [postId]` suffix. Attachments always keep their original
-  names. Leave it off and nothing changes.
+- **Custom naming rules (optional)** — one switch opens a folder template and a filename
+  template, both built from clickable placeholders (`{authorId} {author} {date} {year}
+  {month} {day} {title} {postId}` for folders; `{index} {name} {ext}` plus the date/title
+  tokens for filenames), e.g. `{authorId}/{year}-{month}/{title}` + `{date}_{index}`
+  → `patreon-kalina/2026-11/Poolside set/2026-11-09_1.jpeg`.
+  Only naming is configurable — the download root, drive letters and absolute paths are not
+  exposed, and `..` is stripped per segment. A filename template without `{index}` gets an
+  index appended; `{ext}` is appended when omitted; a folder template with no per-post token
+  gets a ` [postId]` suffix. Attachments always keep their original names. Leave the switch
+  off and nothing changes.
   → Full walkthrough with every placeholder and example: [docs/custom-download-guide.md](docs/custom-download-guide.md)
 - **Numbered media** — `1–9`, `01–99` or `001–999` depending on the total count;
   videos are numbered together with images in page order. Attachments (zip/rar/psd/…)
@@ -46,8 +45,8 @@ reliable filenames even when other download extensions are installed.
   **Put all images in one folder** to collect that author's images in a single folder, with
   `date-postId-index` filenames so posts never overwrite each other. The folder is named after
   the author ID (`patreon-kalina/`) unless you type your own name in the **Folder name** field.
-  Both switches apply to author-page batches and the in-page picker,
-  not to **Download this post**.
+  Both switches apply to author-page batches and the in-page picker, not to
+  **Download this post**.
 - **One post at a time** — each post is fetched, downloaded and finished before the next
   post is started, so downloads begin immediately instead of waiting for every link to
   be collected first.
@@ -63,9 +62,8 @@ reliable filenames even when other download extensions are installed.
   (late enqueue requests from the stopped crawl are rejected — nothing restarts by itself).
 - **Edge-safe filenames** — the extension registers as the filename provider; if
   another download extension overrides names, the UI tells you how to fix it.
-- **Bilingual UI** — Simplified Chinese for `zh-CN`/`zh-Hans`; English for every
-  other locale (including `zh-TW`/`zh-HK`). Switched automatically from the browser
-  language.
+- **Bilingual UI** — Simplified Chinese for `zh-CN` / `zh-Hans`, English for every other
+  locale (including `zh-TW` / `zh-HK`). Picked automatically from the browser language.
 
 ## Install
 
@@ -73,6 +71,10 @@ reliable filenames even when other download extensions are installed.
 2. Enable **Developer mode**.
 3. Click **Load unpacked** and select this folder (the one containing `manifest.json`).
 4. Open a Pawchive post or author page and click the extension icon.
+
+Prebuilt packages are attached to every release:
+`pawchive-downloader-<version>.zip` (unpacked, recommended) and
+`pawchive-downloader-<version>.crx` (signed CRX3).
 
 ## Save rules
 
@@ -106,6 +108,9 @@ Browser download folder/
    ├─ 2026-11-09-174845157-02.jpeg
    └─ 2026-11-10-174850000-01.jpeg
 ```
+
+With **Custom naming rules** on, both templates take over and the folder name above is filled
+by your folder template instead.
 
 ## Permissions
 
@@ -144,7 +149,7 @@ node test_background.js
 node test/sw_download_probe.mjs edge          # download pipeline + naming
 PW_NOISY=1 node test/sw_download_probe.mjs edge   # with a conflicting extension
 node test/scan_id_probe.mjs <author-url>      # author-ID detection
-node test/lang_probe.mjs                      # zh-CN / zh-TW / en-US UI language
+node test/lang_probe.mjs                      # UI language switching
 node test/local_sequential_probe.mjs          # post picker + per-post pipeline (local fixture)
 node test/popup_selection_probe.mjs           # popup checkbox UI + folder-name field + naming rules
 node test/local_images_probe.mjs              # images-only batch, custom folder, naming templates, pause / SW restart
