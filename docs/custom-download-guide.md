@@ -1,283 +1,319 @@
-# 自定义下载模块说明
+# Custom download modules
 
-> 适用版本：**v1.8.0**（Pawchive Downloader / Chrome · Edge 扩展）
-> 这篇文档逐个说明弹窗里那几个"能改下载结果"的开关各自是什么、什么时候生效、互相怎么影响，
-> 以及不勾任何东西时的默认行为。
+> Applies to **v1.8.0** (Pawchive Downloader, Chrome / Edge extension).
+> This page walks through every popup switch that changes what ends up on disk: what each one
+> does, when it takes effect, how the switches interact, and what happens when nothing is
+> ticked or filled in.
 
-## 目录
+## Contents
 
-- [先看默认结果](#先看默认结果)
-- [模块一：只下载图片](#模块一只下载图片)
-- [模块二：图片全部存到同一个文件夹](#模块二图片全部存到同一个文件夹)
-- [模块三：重命名文件](#模块三重命名文件)
-- [模块四：自定义命名规则](#模块四自定义命名规则)
-- [模块五：每帖间隔](#模块五每帖间隔)
-- [模块六：筛选日期](#模块六筛选日期)
-- [模块组合与优先级](#模块组合与优先级)
-- [边界与常见问题](#边界与常见问题)
+- [Default result](#default-result)
+- [Module 1: Images only](#module-1-images-only)
+- [Module 2: Put all images in one folder](#module-2-put-all-images-in-one-folder)
+- [Module 3: Rename files](#module-3-rename-files)
+- [Module 4: Custom naming rules](#module-4-custom-naming-rules)
+- [Module 5: Per-post delay](#module-5-per-post-delay)
+- [Module 6: Date filter](#module-6-date-filter)
+- [Combinations and priority](#combinations-and-priority)
+- [Limits and FAQ](#limits-and-faq)
 
 ---
 
-## 先看默认结果
+## Default result
 
-什么都不勾、什么都不填时，一个帖子是这样落盘的（`浏览器下载目录` = 你浏览器设置的下载位置）：
+With nothing ticked and nothing filled in, one post lands like this
+(`browser download folder` = whatever download location your browser is set to):
 
 ```
-浏览器下载目录/
-└─ 作者名/                          ← 主文件夹 = 站点显示的作者名
-   └─ 2026-11-09-帖子标题/           ← 发布日期 + 标题（emoji 与非法字符会被清掉）
-      ├─ 1.jpeg / 01.jpeg / 001.jpeg ← 图片、视频按页面顺序统一编号
-      ├─ 6.mp4                       ← 视频参与同一套编号
-      ├─ 261129 kalina.zip           ← 附件永远用站点给的原始文件名
-      └─ links.txt                   ← 网盘 / 视频 / 附件链接汇总
+Browser download folder/
+└─ Author name/                     ← top folder = the author name shown on the site
+   └─ 2026-11-09-Post title/         ← publish date + title (emoji and invalid characters removed)
+      ├─ 1.jpeg / 01.jpeg / 001.jpeg ← images and videos numbered in page order
+      ├─ 6.mp4                       ← videos share the same numbering
+      ├─ 261129 kalina.zip           ← attachments always keep the site's original filename
+      └─ links.txt                   ← cloud-drive / video / attachment links
 ```
 
-补零宽度跟着"该帖图片 + 视频总数"走：
+Padding width follows the total number of images **plus** videos in that post:
 
-| 总数 | 编号 |
+| Total | Names |
 |---|---|
 | ≤ 9 | `1` … `9` |
 | 10 – 99 | `01` … `99` |
 | 100 – 999 | `001` … `999` |
 | ≥ 1000 | `0001` … |
 
-**附件不参与编号**：zip / rar / 7z / psd / clip，以及以附件形式挂的 mp4，一律保留原始文件名，
-所以一帖 127 张图 + 1 个压缩包，图片是 `001`–`127`，压缩包还是原名。
+**Attachments are never numbered.** zip / rar / 7z / psd / clip, and mp4 files that are posted
+as attachments, keep the original filename. A post with 127 images plus one archive gives
+`001`–`127` for the images and the untouched archive name next to them.
 
 ---
 
-## 模块一：只下载图片
+## Module 1: Images only
 
-**位置**：作者页 / 列表页的「只下载图片（跳过视频、附件与 links.txt）」
+**Where:** author page / list page — **Images only (skip videos, attachments and links.txt)**
 
-**做什么**：把这一帖的媒体清单过滤成只剩图片，其余全部丢弃：
+**What it does:** filters the media list of a post down to images and drops everything else:
 
-- 视频（无论是 Files 区的 mp4 还是正文内嵌视频）不下载
-- 附件（Downloads 区的 zip / rar / psd …）不下载
-- 不生成 `links.txt`（网盘链接也不收集了）
+- videos are skipped (both Files-section mp4 files and videos embedded in the post body)
+- attachments (zip / rar / psd … from the Downloads section) are skipped
+- no `links.txt` is created, so cloud-drive links are not collected either
 
-**什么时候生效**：
+**When it applies:**
 
-| 场景 | 是否生效 |
+| Flow | Applies |
 |---|---|
-| 「下载该作者的全部帖子」 | ✅ |
-| 页内勾选后「开始下载」 | ✅ |
-| 帖子页「下载此帖子」 | ❌ 始终下整帖 |
+| **Download all posts of this author** | Yes |
+| In-page picker, then **Start** | Yes |
+| **Download this post** on a post page | No — always downloads the whole post |
 
-单帖下载强制下整帖，是为了避免上一次批量勾过的隐藏开关，让你在帖子页少下东西还不自知。
+A single-post download always fetches the full post on purpose: a switch left over from an
+earlier batch should never silently make you download less than you asked for.
 
-**注意**：勾上它之后才会出现「图片全部存到同一个文件夹」——因为"所有图放一起"只在纯图片场景下有意义。
+**Note (v1.8.1):** **Put all images in one folder** is an independent switch — it no longer
+requires **Images only** to be on, and it keeps working when you turn **Images only** off.
 
 ---
 
-## 模块二：图片全部存到同一个文件夹
+## Module 2: Put all images in one folder
 
-**位置**：勾了「只下载图片」后出现的第二行开关，以及它下面的「文件夹名」输入框
+**Where:** the list-page action block, second row — the same block that sits right below the
+**Date filter** in the common options. The **Folder name** field appears under it once the
+switch is ticked.
 
-**做什么**：不再"一帖一个文件夹"，而是把该作者**所有帖子的图片**都塞进同一个目录。
+**What it does:** stops creating one folder per post and puts the files of **every post** from
+that author into a single directory. No `YYYY-MM-DD-Title` level is created at all.
 
-- 目录名 = 「文件夹名」里填的内容；**留空就用作者 ID**（如 `patreon-kalina`）
-- 文件夹名的非法字符（`/ \ : * ? " < > |`）自动替换成空格，不会意外多出一层目录
-- 因为不同帖子会挤在同一目录，文件名会自动加 `日期-帖子ID-` 前缀防撞名
+- folder name = whatever you type in **Folder name**; leave it empty to use the author ID
+  (for example `patreon-kalina`)
+- invalid filename characters (`/ \ : * ? " < > |`) become spaces, so the name can never
+  accidentally create an extra directory level
+- because different posts share one folder, filenames get a `date-postId-` prefix so they
+  cannot overwrite each other
+- `links.txt` (when **Images only** is off) gets the same prefix, so several posts in one
+  folder do not overwrite each other's link list
+- videos join the same single level and stay in the shared numbering when **Images only** is off
 
 ```
-浏览器下载目录/
-└─ Kalina 精选/                      ← 留空则用作者 ID，例如 patreon-kalina
-   ├─ 2026-11-09-174845157-01.jpeg  ← 日期-帖子ID-序号
+Browser download folder/
+└─ Kalina favorites/               ← empty field → author ID, e.g. patreon-kalina
+   ├─ 2026-11-09-174845157-01.jpeg ← date-postId-index
    ├─ 2026-11-09-174845157-02.jpeg
    └─ 2026-11-10-174850000-01.jpeg
 ```
 
-**和「自定义命名规则」的关系**：只要开了命名规则，目录由**文件夹模板**决定，
-这个开关会整行隐藏（两套规则同时存在只会互相打架）。
+**Relationship with Custom naming rules (v1.8.1):** the two are mutually exclusive in the UI —
+turning one on turns the other off and greys it out. If both end up enabled from old saved
+settings, the single-folder rule wins and no per-post subfolder is created.
 
 ---
 
-## 模块三：重命名文件
+## Module 3: Rename files
 
-**位置**：通用功能区的「重命名文件（1、01、001 按总数补零；附件保留原名）」，默认开启
+**Where:** common options — **Rename files (1, 01, 001 padded by total count; attachments keep
+their names)**, on by default.
 
-**做什么**：决定图片 / 视频是"用编号"还是"用原始文件名"。
+**What it does:** decides whether images and videos use a number or their original filename.
 
-| 状态 | 图片 / 视频文件名 | 说明 |
+| State | Image / video names | Detail |
 |---|---|---|
-| 勾选（默认） | `1.jpeg`、`01.jpeg`、`001.jpeg` | 按页面顺序编号，文件夹里看不到原始文件名 |
-| 不勾选 | `IMG_4566.jpeg` | 优先取下载 URL 里 `?f=` 的原始名，没有就用 URL 末段 |
+| Ticked (default) | `1.jpeg`, `01.jpeg`, `001.jpeg` | numbered in page order; original names are not visible in the folder |
+| Unticked | `IMG_4566.jpeg` | prefers the original name from the download URL's `?f=` parameter, falls back to the last URL segment |
 
-不管勾不勾，**附件都用原名**，且不计入编号。
+Either way, **attachments keep their original names** and are not counted in the numbering.
 
-**和「自定义命名规则」的关系**：文件名模板一旦填了内容，就以模板为准，这个勾选框不再参与。
+**Relationship with Custom naming rules:** as soon as the filename template has any content, the
+template wins and this checkbox is no longer used.
 
 ---
 
-## 模块四：自定义命名规则
+## Module 4: Custom naming rules
 
-**位置**：通用功能区的「自定义命名规则（文件夹 / 文件名）」，默认关闭
+**Where:** common options — **Custom naming rules (folder / filename)**, off by default.
 
-勾上后会展开两个输入框 + 两排可点的占位符 + 一行实时示例。这是**唯一**能改目录结构和文件名的地方，
-也是这篇文档的重点。
+Turning it on reveals two input fields, two rows of clickable placeholders, and a live example
+line. This is the **only** place where the folder structure and the filenames can be changed,
+and it is the main subject of this page.
 
-### 4.1 只开放两件事
+### 4.1 Only two things are exposed
 
-- **文件夹怎么建**（可以有层级，用 `/` 分隔）
-- **文件名怎么起**
+- **how the folders are built** (multiple levels allowed, separated by `/`)
+- **how the filenames are built**
 
-下载根目录、盘符、绝对路径**不开放**：模板展开后会逐段清理非法字符、丢弃 `.` 和 `..` 段，
-所以文件永远只可能落在浏览器下载目录之下。想改成 `D:\归档\...` 这种是做不到的——请改浏览器下载目录。
+The download root, drive letters and absolute paths are **not** exposed: after expansion every
+segment is cleaned of invalid characters and `.` / `..` segments are dropped, so files can only
+ever land inside the browser download folder. Redirecting output to something like `D:\archive\`
+is not possible by design — change the browser download folder instead.
 
-### 4.2 文件夹可用占位符
+### 4.2 Folder placeholders
 
-| 占位符 | 展开为 | 示例 |
+| Placeholder | Expands to | Example |
 |---|---|---|
-| `{authorId}` | 作者 ID（弹窗顶部显示的 ID） | `patreon-kalina` |
-| `{author}` | 作者显示名 | `Kalina` |
-| `{date}` | 发布日期 `YYYY-MM-DD` | `2026-11-09` |
-| `{year}` | 年 | `2026` |
-| `{month}` | 月（补零） | `11` |
-| `{day}` | 日（补零） | `09` |
-| `{title}` | 帖子标题（emoji / 非法字符已清理） | `Poolside set` |
-| `{postId}` | 帖子 ID | `174845157` |
+| `{authorId}` | author ID (the ID shown at the top of the popup) | `patreon-kalina` |
+| `{author}` | author display name | `Kalina` |
+| `{date}` | publish date, `YYYY-MM-DD` | `2026-11-09` |
+| `{year}` | year | `2026` |
+| `{month}` | month, zero-padded | `11` |
+| `{day}` | day, zero-padded | `09` |
+| `{title}` | post title (emoji and invalid characters removed) | `Poolside set` |
+| `{postId}` | post ID | `174845157` |
 
-### 4.3 文件名可用占位符
+### 4.3 Filename placeholders
 
-| 占位符 | 展开为 | 示例 |
+| Placeholder | Expands to | Example |
 |---|---|---|
-| `{index}` | 序号（按该帖图片 + 视频总数补零） | `1` / `01` / `001` |
-| `{name}` | 原始文件名（不含扩展名） | `IMG_4566` |
-| `{ext}` | 扩展名 | `jpeg` |
-| `{date}` `{year}` `{month}` `{day}` | 同上 | |
-| `{title}` `{postId}` | 同上 | |
-| `{author}` `{authorId}` | 同上 | |
+| `{index}` | sequence number, padded by the post's image + video total | `1` / `01` / `001` |
+| `{name}` | original filename without extension | `IMG_4566` |
+| `{ext}` | extension | `jpeg` |
+| `{date}` `{year}` `{month}` `{day}` | as above | |
+| `{title}` `{postId}` | as above | |
+| `{author}` `{authorId}` | as above | |
 
-### 4.4 示例
+### 4.4 Examples
 
 ```
-文件夹：{authorId}/{year}年{month}月/{title}
-文件名：{date}_{index}
+Folder:   {authorId}/{year}-{month}/{title}
+Filename: {date}_{index}
 ```
 
 ```
-patreon-kalina/2026年11月/Poolside set/2026-11-09_1.jpeg
-patreon-kalina/2026年11月/Poolside set/2026-11-09_2.jpeg
+patreon-kalina/2026-11/Poolside set/2026-11-09_1.jpeg
+patreon-kalina/2026-11/Poolside set/2026-11-09_2.jpeg
 ```
 
-其他常见写法：
+Other common setups:
 
-| 想要的效果 | 文件夹模板 | 文件名模板 |
+| Goal | Folder template | Filename template |
 |---|---|---|
-| 按作者 + 年月分目录，保留编号 | `{authorId}/{year}-{month}` | `{index}` |
-| 目录里带帖子 ID（便于回溯原帖） | `{author}/{date}-{title} [{postId}]` | `{index}` |
-| 文件名带日期和标题 | `{authorId}/{date}` | `{date}_{title}_{index}` |
-| 完全用原始文件名 | `{authorId}/{title}` | `{name}` |
-| 只按年月归档，不区分帖子 | `{year}/{month}` | `{date}_{postId}_{index}` |
+| Author plus year-month folders, keep numbering | `{authorId}/{year}-{month}` | `{index}` |
+| Folder carries the post ID (easy to trace back) | `{author}/{date}-{title} [{postId}]` | `{index}` |
+| Filenames carry date and title | `{authorId}/{date}` | `{date}_{title}_{index}` |
+| Original filenames only | `{authorId}/{title}` | `{name}` |
+| Archive by year-month only, no per-post folder | `{year}/{month}` | `{date}_{postId}_{index}` |
 
-### 4.5 内置兜底（不用你操心，但值得知道）
+### 4.5 Built-in safety nets
 
-1. **文件名模板里没有 `{index}`** → 自动在末尾补 `-序号`。
-   否则一帖几十张图会全部展开成同一个名字，最终只能靠系统加 `(1)(2)` 收拾。
-   `{title}` → `Poolside set-1.jpeg`、`Poolside set-2.jpeg`。
-2. **没写 `{ext}`** → 扩展名自动附加；写了 `{ext}` 就不重复加。
-3. **文件夹模板里没有任何"按帖子区分"的占位符**（`{title}` / `{date}` / `{postId}` / `{name}`）
-   → 不同帖子会挤进同一目录，插件自动补 ` [帖子ID]`：
-   `{authorId}` → `patreon-kalina`、`patreon-kalina [174845157]`。
-4. **同一个文件夹 + 文件名模板也没有按帖区分的占位符** → 文件名前自动补 `日期-帖子ID-`。
-5. **展开后为空**（比如模板全是 `{date}` 但这帖没日期）→ 回退到默认规则，不会产生空目录名。
-6. **附件不受模板影响**：zip / rar / psd 等始终保留站点原始文件名。
+1. **Filename template without `{index}`** — an index is appended automatically. Otherwise
+   dozens of images in one post would expand to the same name and the OS would end up adding
+   `(1)`, `(2)`. With `{title}` you get `Poolside set-1.jpeg`, `Poolside set-2.jpeg`.
+2. **No `{ext}`** — the extension is appended; if `{ext}` is present it is not added twice.
+3. **Folder template with no per-post placeholder** (`{title}` / `{date}` / `{postId}` /
+   `{name}`) — different posts would collapse into one directory, so ` [postId]` is appended:
+   `{authorId}` gives `patreon-kalina`, then `patreon-kalina [174845157]`.
+4. **Shared folder and a filename template that is also missing a per-post placeholder** — a
+   `date-postId-` prefix is added to the filename.
+5. **Empty after expansion** (for example a template made only of `{date}` on a post without a
+   date) — falls back to the default rules, so an empty folder name is never produced.
+6. **Attachments ignore templates** — zip / rar / psd files always keep the site's original name.
 
-### 4.6 关闭时
+### 4.6 When it is off
 
-取消勾选，或者勾着但两个输入框都留空 → 行为和默认完全一致。
-关闭时模板内容不会残留影响下载（选项存在本地，但不会被读取使用）。
-
----
-
-## 模块五：每帖间隔
-
-**位置**：作者页 / 列表页的「每帖间隔 ___ ms」，默认 800
-
-**做什么**：批量下载时，抓完一帖 → 等这么久 → 再抓下一帖。这个间隔是给**站点页面请求**用的，
-不是给文件下载用的（文件下载本身有独立的并发与限速策略）。
-
-- 站点限流严格时调大（如 1500–2000），能明显减少 429
-- 调成 0 只适合帖子很少的情况
-- 单帖下载不受它影响
+Untick the switch, or tick it with both fields empty: behaviour is exactly the default one. A
+template that stays in the fields is not used for anything while the switch is off (the option
+is stored locally, but never read).
 
 ---
 
-## 模块六：筛选日期
+## Module 5: Per-post delay
 
-**位置**：通用功能区的「筛选日期 ___ ~ ___」（按帖子**发布日期**，含当天）
+**Where:** author page / list page — **Per-post delay ___ ms**, default 800.
 
-**做什么**：批量抓取时只处理区间内的帖子，区间外的直接跳过（不抓、不入队）。
+**What it does:** during a batch, fetch one post, wait this long, then fetch the next one. The
+delay applies to **site page requests**, not to file downloads (file downloads have their own
+concurrency and rate limiting).
 
-- 只填一侧即可，另一侧留空表示不限
-- 作用于「下载该作者的全部帖子」和「全选所有分页」
-- **手动一帖一帖勾的帖子不受影响**（你点了就说明想要）
-- 批量翻页时，如果某一页起所有帖子都早于起始日期，会提前停止翻页，不再往后抓
+- raise it when the site rate-limits hard (1500–2000 noticeably reduces 429s)
+- 0 is only reasonable for very short runs
+- single-post downloads are not affected
 
 ---
 
-## 模块组合与优先级
+## Module 6: Date filter
 
-同一件事有好几个开关都能影响时，按下面这个顺序裁决：
+**Where:** common options — **Date filter ___ ~ ___** (filters on the post's **publish date**,
+both ends inclusive).
 
-| 你设置的内容 | 最终结果 |
+**What it does:** during batch crawling, only posts inside the range are handled; everything
+outside is skipped — not fetched, not queued.
+
+- fill one side only; the empty side means "no limit"
+- applies to **Download all posts of this author** and to select-across-all-pages runs
+- **posts you ticked by hand are not filtered** (you clicked them, you want them)
+- while paging, if every post from some page onwards is older than the start date, paging stops
+  early instead of continuing to the end
+
+---
+
+## Combinations and priority
+
+When several switches can affect the same thing, this order decides:
+
+| What you set | Final result |
 |---|---|
-| 命名规则开启 + 文件夹模板非空 | 目录 = 模板展开结果（「图片全部存到同一个文件夹」被隐藏且不参与） |
-| 命名规则开启 + 文件名模板非空 | 文件名 = 模板展开结果（「重命名文件」不再参与） |
-| 命名规则开启 + 模板留空 | 该部分按默认规则 |
-| 命名规则关闭 | 模板一律不生效，全部走默认 |
-| 只下载图片 + 同一文件夹（命名规则关闭） | 目录 = 自定义名 / 作者 ID，文件名 = `日期-帖子ID-序号` |
-| 重命名关闭（命名规则关闭） | 图片 / 视频用原始文件名 |
-| 只有单帖「下载此帖子」 | 始终整帖下载，「只下载图片 / 同一文件夹 / 命名规则」里的媒体过滤不生效 |
+| Naming rules on + folder template filled | folder = expanded template (**Put all images in one folder** is off and greyed out) |
+| Naming rules on + filename template filled | filename = expanded template (**Rename files** is unused) |
+| Naming rules on + template left empty | that part uses the default rules |
+| Naming rules off | templates never apply; everything is default |
+| One folder on (naming rules off) | folder = custom name / author ID, single level; filename = `date-postId-index`; `links.txt` gets the same prefix |
+| One folder + naming rules both saved from an older version | one folder wins: no per-post subfolder is created |
+| Rename files off (naming rules off) | images and videos keep their original names |
+| Single post **Download this post** | whole post, always — the media filters in Images only / one folder / naming rules do not apply |
 
-一个完整组合的例子：作者页勾「只下载图片」+ 开命名规则，
-文件夹 `{authorId}/{year}-{month}`、文件名 `{index}`，筛选日期 `2026-11-01 ~ 2026-11-30`：
+A full combination: on an author page tick **Images only**, turn naming rules on with folder
+`{authorId}/{year}-{month}` and filename `{index}`, and set the date filter to
+`2026-11-01 ~ 2026-11-30`:
 
 ```
-浏览器下载目录/
+Browser download folder/
 └─ patreon-kalina/
-   ├─ 2026-11 [174845157]/          ← 模板里没有按帖区分的占位符，插件自动补 [帖子ID]
+   ├─ 2026-11 [174845157]/          ← no per-post placeholder in the template, so [postId] is added
    │  ├─ 1.jpeg
    │  └─ 2.jpeg
-   └─ 2026-11 [174850000]/          ← 11 月以外的帖子在抓取阶段就被跳过
+   └─ 2026-11 [174850000]/          ← posts outside November are skipped during crawling
       ├─ 1.jpeg
       └─ 2.jpeg
 ```
 
-如果你更想要干净的目录名，把模板改成 `{authorId}/{year}-{month}/{title}`，
-目录就会是 `patreon-kalina/2026-11/Poolside set/`，不再需要 `[帖子ID]` 后缀。
+If you prefer clean folder names, change the template to `{authorId}/{year}-{month}/{title}` and
+you get `patreon-kalina/2026-11/Poolside set/` with no `[postId]` suffix.
 
 ---
 
-## 边界与常见问题
+## Limits and FAQ
 
-**Q：能把文件存到 `D:\` 或其他盘吗？**
-不能。扩展只负责"在浏览器下载目录内怎么命名"，落盘位置由浏览器下载设置决定。
+**Q: Can files be saved to `D:\` or another drive?**
+No. The extension only decides how things are named inside the browser download folder; the
+location itself comes from the browser's download settings.
 
-**Q：命名规则会不会影响附件？**
-不会。附件永远用站点原始文件名，模板对它们无效。
+**Q: Do naming rules affect attachments?**
+No. Attachments always keep the site's original filename; templates do not touch them.
 
-**Q：模板改了，已经下过的文件会重命名吗？**
-不会。模板只在入队时计算一次，已完成的文件不会移动或改名。
-想按新规则重下一遍：弹窗/监控小窗里「清空下载记录」，再重新爬。
+**Q: I changed the template — will already downloaded files be renamed?**
+No. A template is evaluated once, when a file is queued; finished files are never moved or
+renamed. To re-download under the new rules, clear the download history in the popup or the
+monitor window and crawl again.
 
-**Q：为什么我勾了命名规则，但"图片全部存到同一个文件夹"不见了？**
-这是有意的：目录只能由一套规则决定，冲突时以命名规则为准，所以那一行直接隐藏。
+**Q: "Put all images in one folder" is greyed out — why?**
+Because **Custom naming rules** is on. The folder structure can only be decided by one rule set,
+so the two switches are mutually exclusive: turning naming rules on turns the single-folder
+switch off and greys it out, and ticking the single-folder switch turns naming rules off. If you
+want the single folder, untick naming rules and tick it again. (In v1.8.1 the switch itself is
+always visible and no longer depends on **Images only**.)
 
-**Q：模板里的中文、空格、emoji 会怎样？**
-标题和文件夹名里的 emoji 会被去掉；Windows 非法字符替换成空格；空格会保留（例如 `Poolside set`）。
+**Q: What happens to spaces, emoji and other special characters in my templates?**
+Emoji are stripped from titles and folder names, Windows-invalid characters become spaces, and
+regular spaces are kept (so `Poolside set` stays `Poolside set`).
 
-**Q：文件名模板写 `{index}.{ext}` 会不会变成 `1.jpeg.jpeg`？**
-不会。检测到 `{ext}` 就不再加扩展名。
+**Q: If the filename template is `{index}.{ext}`, do I get `1.jpeg.jpeg`?**
+No. When `{ext}` is present the extension is not appended again.
 
-**Q：一帖 500 张图，`{index}` 会是几位？**
-按该帖总数补零，500 张 → `001`–`500`。
+**Q: A post has 500 images — how many digits does `{index}` use?**
+Padding follows that post's total, so 500 images give `001`–`500`.
 
 ---
 
-## 相关文档
+## Related documents
 
-- [README](../README.md) — 功能总览、安装、Edge 兼容性
-- [docs/RELEASE_NOTES_v1.8.0.md](RELEASE_NOTES_v1.8.0.md) — 1.8.0 版本变更清单
-- [PRIVACY.md](../PRIVACY.md) — 权限与数据处理说明
+- [README](../README.md) — feature overview, installation, Edge compatibility
+- [docs/RELEASE_NOTES_v1.8.0.md](RELEASE_NOTES_v1.8.0.md) — what changed in 1.8.0
+- [PRIVACY.md](../PRIVACY.md) — permissions and data handling

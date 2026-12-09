@@ -1035,9 +1035,11 @@ function enqueuePost(payload, options, session) {
   const opts = options || lastOptions || {};
   const rename = opts.rename !== false;            // 默认开启重命名
   const root = opts.root || '';
-  // 只下载图片（跳过视频、附件与 links.txt）；「同一文件夹」只在只下载图片时才有意义
+  // 只下载图片（跳过视频、附件与 links.txt）
   const imagesOnly = !!opts.imagesOnly;
-  const sameFolder = imagesOnly && !!opts.sameFolder;
+  // 「全部存到同一个文件夹」是独立开关：不再要求先勾「只下载图片」。
+  // 勾上它就只留一层「作者 / 自定义名」目录，绝不按帖子再建「日期-标题」子目录。
+  const sameFolder = !!opts.sameFolder;
 
   const author = sanitizeText(payload.author, 80) || 'unknown-author';
   const titlePart = sanitizeText(payload.title, 80) || `post-${payload.postId || Date.now()}`;
@@ -1056,6 +1058,8 @@ function enqueuePost(payload, options, session) {
   const namingCtx = namingContext(payload, { authorId: authorFolderId });
 
   const folder = (() => {
+    // 「同一文件夹」优先级最高：勾了它就只有一层作者目录，命名模板不参与目录结构
+    if (sameFolder) return joinPath([root, customFolder || authorFolderId]);
     if (folderTpl) {
       const expanded = expandFolderTemplate(folderTpl, namingCtx);
       if (expanded) {
@@ -1064,7 +1068,6 @@ function enqueuePost(payload, options, session) {
         return TPL_POST_RE.test(folderTpl) ? full : resolveFolder(full, payload.postId);
       }
     }
-    if (sameFolder) return joinPath([root, customFolder || authorFolderId]);
     return resolveFolder(baseFolder, payload.postId);
   })();
 
@@ -1142,7 +1145,8 @@ function enqueuePost(payload, options, session) {
       b64,
       mime: 'text/plain',
       dataUrl: 'data:text/plain;charset=utf-8,' + encodeURIComponent(txt),   // 回退用
-      filename: `${folder}/links.txt`,
+      // 同一文件夹模式下所有帖子的 links.txt 都落在同一层，用「日期-帖子ID-」前缀区分
+      filename: `${folder}/${sameFolder ? postPrefix : ''}links.txt`,
       postKey
     })) added++;
   }

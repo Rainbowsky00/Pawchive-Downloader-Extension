@@ -89,9 +89,26 @@ const ev = async (expr, sid) => {
     crawlAll: !!document.getElementById('btnCrawlAll'),
     imagesOnly: !!document.getElementById('optImagesOnly'),
     sameFolderHidden: (document.getElementById('sameFolderField') || {}).className || '',
+    sameFolderChecked: !!(document.getElementById('optSameFolder') || {}).checked,
+    sameFolderDisabled: !!(document.getElementById('optSameFolder') || {}).disabled,
     folderPlaceholder: (document.getElementById('optFolderName') || {}).placeholder || '',
     folderRowHidden: (document.getElementById('folderNameRow') || {}).className || '',
     dateInOptions: !!document.querySelector('#optBox #cFrom'),
+    // 两个下载按钮必须在「筛选日期」之后（DOM 顺序）
+    btnAfterDate: (() => {
+      const d = document.getElementById('cFrom');
+      const b = document.getElementById('btnPageSelect');
+      return !!(d && b && (d.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
+    })(),
+    crawlAfterDate: (() => {
+      const d = document.getElementById('cFrom');
+      const b = document.getElementById('btnCrawlAll');
+      return !!(d && b && (d.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
+    })(),
+    actionsVisible: (() => {
+      const a = document.getElementById('cardsActions');
+      return !!a && !a.classList.contains('hidden');
+    })(),
     verText: (document.getElementById('verText') || {}).textContent || '',
     verInFooter: !!document.querySelector('.foot #verText'),
     hasRoot: !!document.getElementById('optRoot'),
@@ -118,7 +135,10 @@ const ev = async (expr, sid) => {
   check(s1.status === '', '不再显示“勾选在网页上进行”提示', s1.status);
   check(s1.crawlAll === true, '存在「下载该作者的全部帖子」按钮', s1.crawlAll);
   check(s1.imagesOnly === true, '存在「只下载图片」勾选框', s1.imagesOnly);
-  check(s1.sameFolderHidden.includes('hidden'), '未勾“只下载图片”时“同一文件夹”隐藏', s1.sameFolderHidden);
+  check(s1.btnAfterDate === true && s1.crawlAfterDate === true,
+    '两个下载按钮在「筛选日期」下方（DOM 顺序在其后）', { page: s1.btnAfterDate, all: s1.crawlAfterDate });
+  check(s1.actionsVisible === true, '列表页显示下载区', s1.actionsVisible);
+  check(!s1.sameFolderHidden.includes('hidden'), '「同一文件夹」始终可见（不再需要先勾“只下载图片”）', s1.sameFolderHidden);
   check(s1.folderPlaceholder === 'Empty = local-Local Author', '文件夹名默认值=作者 ID（占位提示）', s1.folderPlaceholder);
   check(s1.dateInOptions === true, '日期筛选在通用功能区', s1.dateInOptions);
   check(/^v\d/.test(s1.verText) && s1.verInFooter === true, '版本号在弹窗右下角', s1.verText);
@@ -131,17 +151,18 @@ const ev = async (expr, sid) => {
     row: s1.namingRow, box: s1.namingHidden
   });
 
-  // 勾了「只下载图片」后，“同一文件夹”出现；再勾它才出现文件夹名输入框
+  // 勾「只下载图片」/「同一文件夹」：开关独立，勾了同一文件夹才出现文件夹名输入框
   await ev(`(() => { const c = document.getElementById('optImagesOnly'); c.checked = true; c.dispatchEvent(new Event('change')); })()`, sid);
   await sleep(200);
   const s2 = await snap();
-  check(!s2.sameFolderHidden.includes('hidden'), '勾选“只下载图片”后出现“同一文件夹”选项', s2.sameFolderHidden);
+  check(!s2.sameFolderHidden.includes('hidden'), '「同一文件夹」保持可见', s2.sameFolderHidden);
   check(s2.folderRowHidden.includes('hidden'), '未勾“同一文件夹”时不显示文件夹名输入框', s2.folderRowHidden);
 
   await ev(`(() => { const c = document.getElementById('optSameFolder'); c.checked = true; c.dispatchEvent(new Event('change')); })()`, sid);
   await sleep(200);
   const s3 = await snap();
   check(!s3.folderRowHidden.includes('hidden'), '勾选“同一文件夹”后出现文件夹名输入框', s3.folderRowHidden);
+  check(s3.pathPreview === 'local-Local Author/', '保存路径预览变为单层作者目录', s3.pathPreview);
   const savedOpts = await ev(`chrome.storage.local.get('options').then(o => o.options || {})`, sid);
   check(savedOpts.sameFolder === true && savedOpts.imagesOnly === true, '两个开关写入 storage', savedOpts);
 
@@ -158,7 +179,18 @@ const ev = async (expr, sid) => {
   check(!!crawlMsg && crawlMsg.options && crawlMsg.options.folderName === 'Kalina 合集',
     '批量请求里带上自定义文件夹名', crawlMsg && crawlMsg.options);
 
-  // 自定义命名规则：开关 → 展开模板输入 + 占位符点选 + 实时预览；勾选后“同一文件夹”让位给文件夹模板
+  // 只勾「同一文件夹」、不勾「只下载图片」：开关独立，仍随请求下发
+  await ev(`(() => { const c = document.getElementById('optImagesOnly'); c.checked = false; c.dispatchEvent(new Event('change')); })()`, sid);
+  await sleep(200);
+  const s4 = await snap();
+  check(s4.sameFolderChecked === true, '取消“只下载图片”后“同一文件夹”仍保持勾选', s4.sameFolderChecked);
+  await ev(`document.getElementById('btnCrawlAll').click()`, sid);
+  await sleep(400);
+  const crawlMsgNoImg = await ev(`globalThis.__crawlMsg || null`, sid);
+  check(!!crawlMsgNoImg && crawlMsgNoImg.options.sameFolder === true && crawlMsgNoImg.options.imagesOnly === false,
+    '不勾“只下载图片”时“同一文件夹”照样下发（不再被静默关掉）', crawlMsgNoImg && crawlMsgNoImg.options);
+
+  // 自定义命名规则：开关 → 展开模板输入 + 占位符点选 + 实时预览；与「同一文件夹」互斥
   await ev(`(() => { const c = document.getElementById('optNaming'); c.checked = true; c.dispatchEvent(new Event('change')); })()`, sid);
   await sleep(250);
   const s5 = await snap();
@@ -166,7 +198,10 @@ const ev = async (expr, sid) => {
   check(s5.chipsFolder === 8 && s5.chipsFile === 10, '占位符可点选（文件夹 8 个 / 文件名 10 个）', {
     folder: s5.chipsFolder, file: s5.chipsFile
   });
-  check(s5.sameFolderHidden.includes('hidden'), '启用命名规则后「图片全部存到同一个文件夹」隐藏（避免两套规则打架）', s5.sameFolderHidden);
+  check(s5.sameFolderChecked === false && s5.sameFolderDisabled === true,
+    '启用命名规则后「同一文件夹」自动取消并置灰（两套目录规则互斥）', {
+      checked: s5.sameFolderChecked, disabled: s5.sameFolderDisabled
+    });
   check(s5.tplPreview.includes('local-Local Author') && s5.tplPreview.includes('.jpeg'),
     '默认模板示例已渲染（含作者 ID 和扩展名）', s5.tplPreview);
 

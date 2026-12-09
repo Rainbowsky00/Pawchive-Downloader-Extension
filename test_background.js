@@ -445,6 +445,31 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   await drain();
   eq(captured.map(c => c.filename)[0], 'patreon-kouki/2026-03-01-999-1.jpeg', '留空/全空格回退到作者 ID');
 
+  /* 14b. 同一文件夹不再依赖「只下载图片」：视频也落作者目录，links.txt 带帖子前缀防覆盖 */
+  clearDone();
+  captured.length = 0;
+  enqueuePost(imgPayload, { rename: true, imagesOnly: false, sameFolder: true, authorId: 'patreon-kouki' });
+  await drain();
+  eq(captured.map(c => c.filename), [
+    'patreon-kouki/2026-03-01-999-1.jpeg',
+    'patreon-kouki/2026-03-01-999-2.jpeg',
+    'patreon-kouki/2026-03-01-999-3.mp4',
+    'patreon-kouki/2026-03-01-999-links.txt'
+  ], '只勾「同一文件夹」（不勾只下载图片）：全部文件落作者目录，不建日期子目录，links.txt 加前缀');
+
+  // 同一文件夹 + 命名模板同时存在（老版本遗留）：目录仍以「同一文件夹」为准
+  clearDone();
+  captured.length = 0;
+  enqueuePost(imgPayload, {
+    rename: true, imagesOnly: true, sameFolder: true, naming: true,
+    folderTemplate: '{author}/{date}-{title}', authorId: 'patreon-kouki'
+  });
+  await drain();
+  eq(captured.map(c => c.filename), [
+    'patreon-kouki/2026-03-01-999-1.jpeg',
+    'patreon-kouki/2026-03-01-999-2.jpeg'
+  ], '同一文件夹优先于文件夹模板：不再出现「作者/日期-标题」子目录');
+
   /* 15. 自定义命名规则：文件夹模板 */
   clearDone();
   captured.length = 0;

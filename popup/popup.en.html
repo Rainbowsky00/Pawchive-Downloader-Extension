@@ -25,41 +25,11 @@
     <div class="counts" id="pCounts"></div>
   </section>
 
-  <!-- List page mode -->
+  <!-- List page mode: page info only -->
   <section id="cardsBox" class="box hidden">
     <div class="row"><span class="label">ID</span><span id="cUrl"></span></div>
     <div class="row"><span class="label">Posts</span><b id="cCount"></b></div>
     <div id="selStatus" class="hint"></div>
-    <div class="btns">
-      <button id="btnPageSelect" class="primary">Select posts to download on this page</button>
-    </div>
-    <div class="btns">
-      <button id="btnCrawlAll">Download all posts of this author</button>
-    </div>
-    <div class="field">
-      <label class="chk">
-        <input type="checkbox" id="optImagesOnly">
-        Images only (skip videos, attachments and links.txt)
-      </label>
-    </div>
-    <div class="field hidden" id="sameFolderField">
-      <label class="chk">
-        <input type="checkbox" id="optSameFolder">
-        Put all images in one folder
-      </label>
-      <div class="field inline hidden" id="folderNameRow">
-        <span class="label">Folder name</span>
-        <input type="text" id="optFolderName" maxlength="60" placeholder="Empty = author ID">
-      </div>
-    </div>
-    <div class="field inline">
-      <span class="label">Delay</span>
-      <input type="number" id="cDelay" min="0" step="100"> ms
-    </div>
-    <div class="btns">
-      <button id="btnCrawlCancel" class="hidden">■ Stop download</button>
-    </div>
-    <div id="crawlProgress" class="progress hidden"></div>
   </section>
 
   <!-- Common options -->
@@ -96,6 +66,40 @@
       <input type="date" id="cTo" title="End date (post publish date, inclusive)">
     </div>
     <div class="hint">Save path: <code id="pathPreview">Author/YYYY-MM-DD-Title/</code></div>
+  </section>
+
+  <!-- List page actions: sits right below the date filter -->
+  <section id="cardsActions" class="box hidden">
+    <div class="field">
+      <label class="chk">
+        <input type="checkbox" id="optImagesOnly">
+        Images only (skip videos, attachments and links.txt)
+      </label>
+    </div>
+    <div class="field" id="sameFolderField">
+      <label class="chk">
+        <input type="checkbox" id="optSameFolder">
+        Put all images in one folder (no per-post date subfolder)
+      </label>
+      <div class="field inline hidden" id="folderNameRow">
+        <span class="label">Folder name</span>
+        <input type="text" id="optFolderName" maxlength="60" placeholder="Empty = author ID">
+      </div>
+    </div>
+    <div class="field inline">
+      <span class="label">Delay</span>
+      <input type="number" id="cDelay" min="0" step="100"> ms
+    </div>
+    <div class="btns">
+      <button id="btnPageSelect" class="primary">Select posts to download on this page</button>
+    </div>
+    <div class="btns">
+      <button id="btnCrawlAll">Download all posts of this author</button>
+    </div>
+    <div class="btns">
+      <button id="btnCrawlCancel" class="hidden">■ Stop download</button>
+    </div>
+    <div id="crawlProgress" class="progress hidden"></div>
   </section>
 
   <!-- Post mode actions -->

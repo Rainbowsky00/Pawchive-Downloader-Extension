@@ -25,41 +25,11 @@
     <div class="counts" id="pCounts"></div>
   </section>
 
-  <!-- 列表页模式 -->
+  <!-- 列表页模式：只负责显示页面信息 -->
   <section id="cardsBox" class="box hidden">
     <div class="row"><span class="label">ID</span><span id="cUrl"></span></div>
     <div class="row"><span class="label">帖子</span><b id="cCount"></b></div>
     <div id="selStatus" class="hint"></div>
-    <div class="btns">
-      <button id="btnPageSelect" class="primary">勾选当前页面需要下载的帖子</button>
-    </div>
-    <div class="btns">
-      <button id="btnCrawlAll">下载该作者的全部帖子</button>
-    </div>
-    <div class="field">
-      <label class="chk">
-        <input type="checkbox" id="optImagesOnly">
-        只下载图片（跳过视频、附件与 links.txt）
-      </label>
-    </div>
-    <div class="field hidden" id="sameFolderField">
-      <label class="chk">
-        <input type="checkbox" id="optSameFolder">
-        图片全部存到同一个文件夹
-      </label>
-      <div class="field inline hidden" id="folderNameRow">
-        <span class="label">文件夹名</span>
-        <input type="text" id="optFolderName" maxlength="60" placeholder="留空 = 作者 ID">
-      </div>
-    </div>
-    <div class="field inline">
-      <span class="label">每帖间隔</span>
-      <input type="number" id="cDelay" min="0" step="100"> ms
-    </div>
-    <div class="btns">
-      <button id="btnCrawlCancel" class="hidden">■ 停止下载</button>
-    </div>
-    <div id="crawlProgress" class="progress hidden"></div>
   </section>
 
   <!-- 通用功能 -->
@@ -96,6 +66,40 @@
       <input type="date" id="cTo" title="结束日期（帖子发布日，含当天）">
     </div>
     <div class="hint">保存路径：<code id="pathPreview">作者/年-月-日-标题/</code></div>
+  </section>
+
+  <!-- 列表页下载区：放在「筛选日期」下方，筛完直接点下载 -->
+  <section id="cardsActions" class="box hidden">
+    <div class="field">
+      <label class="chk">
+        <input type="checkbox" id="optImagesOnly">
+        只下载图片（跳过视频、附件与 links.txt）
+      </label>
+    </div>
+    <div class="field" id="sameFolderField">
+      <label class="chk">
+        <input type="checkbox" id="optSameFolder">
+        图片全部存到同一个文件夹（不再按帖子日期建子文件夹）
+      </label>
+      <div class="field inline hidden" id="folderNameRow">
+        <span class="label">文件夹名</span>
+        <input type="text" id="optFolderName" maxlength="60" placeholder="留空 = 作者 ID">
+      </div>
+    </div>
+    <div class="field inline">
+      <span class="label">每帖间隔</span>
+      <input type="number" id="cDelay" min="0" step="100"> ms
+    </div>
+    <div class="btns">
+      <button id="btnPageSelect" class="primary">勾选当前页面需要下载的帖子</button>
+    </div>
+    <div class="btns">
+      <button id="btnCrawlAll">下载该作者的全部帖子</button>
+    </div>
+    <div class="btns">
+      <button id="btnCrawlCancel" class="hidden">■ 停止下载</button>
+    </div>
+    <div id="crawlProgress" class="progress hidden"></div>
   </section>
 
   <!-- 帖子模式操作 -->

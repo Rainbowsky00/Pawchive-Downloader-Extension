@@ -8,6 +8,7 @@
     pageKind: $('pageKind'),
     errorBox: $('errorBox'),
     postBox: $('postBox'), cardsBox: $('cardsBox'), optBox: $('optBox'), actionBox: $('actionBox'),
+    cardsActions: $('cardsActions'),
     pAuthor: $('pAuthor'), pTitle: $('pTitle'), pDate: $('pDate'), pCounts: $('pCounts'),
     cUrl: $('cUrl'), cCount: $('cCount'), cDelay: $('cDelay'), selStatus: $('selStatus'),
     cFrom: $('cFrom'), cTo: $('cTo'), btnPageSelect: $('btnPageSelect'),
@@ -32,7 +33,7 @@
   // page can still be the old version. Report it clearly instead of silently failing.
   const REQUIRED_IDS = ['pageKind', 'errorBox', 'optRename', 'optNaming', 'tplFolder', 'tplFile',
     'cFrom', 'cTo', 'btnPageSelect', 'btnCrawlAll', 'optImagesOnly', 'optSameFolder', 'optFolderName',
-    'btnDownload', 'dlBox', 'btnResume', 'verText'];
+    'cardsActions', 'btnDownload', 'dlBox', 'btnResume', 'verText'];
   const missingEls = REQUIRED_IDS.filter((id) => !document.getElementById(id));
   if (missingEls.length) {
     document.title = '⚠ Pawchive Downloader needs a full browser restart';
@@ -91,6 +92,9 @@
     if (els.optSameFolder) els.optSameFolder.checked = !!o.sameFolder;
     if (els.optFolderName) els.optFolderName.value = o.folderName || '';
     if (els.optNaming) els.optNaming.checked = !!o.naming;
+    // Older versions could store both naming rules and "one folder": keep "one folder"
+    // (checking it means the user wants a single flat directory).
+    if (els.optNaming && els.optSameFolder && els.optSameFolder.checked) els.optNaming.checked = false;
     if (els.tplFolder) els.tplFolder.value = o.folderTemplate || '';
     if (els.tplFile) els.tplFile.value = o.fileTemplate || '';
     updateNamingUI();
@@ -186,19 +190,19 @@
     els.tplPreview.textContent = 'Example: ' + folder + '/' + name;
   }
 
-  // "One folder" only shows with "images only"; the name field only with "one folder".
-  // With custom naming on, the folder template decides the directory, so both are hidden.
+  // "One folder" is a standalone switch: it keeps a single "author (or custom name)/" level
+  // and stops creating per-post "date-title" subfolders, with or without "images only".
+  // It and "custom naming rules" are two different directory rules, so they are made mutually exclusive.
   function updateSameFolderUI() {
-    const imagesOn = !!(els.optImagesOnly && els.optImagesOnly.checked);
+    const sameOn = !!(els.optSameFolder && els.optSameFolder.checked);
     const namingOn = !!(els.optNaming && els.optNaming.checked);
-    if (els.sameFolderField) show(els.sameFolderField, imagesOn && !namingOn);
-    if ((!imagesOn || namingOn) && els.optSameFolder) els.optSameFolder.checked = false;
-    const nameOn = imagesOn && !namingOn && !!(els.optSameFolder && els.optSameFolder.checked);
-    if (els.folderNameRow) show(els.folderNameRow, nameOn);
+    if (els.sameFolderField) show(els.sameFolderField, true);   // always visible
+    if (els.folderNameRow) show(els.folderNameRow, sameOn && !namingOn);
     if (els.optFolderName) {
       const def = (scan && scan.authorId) || 'author ID';
       els.optFolderName.placeholder = 'Empty = ' + def;   // default folder name is the author ID
     }
+    if (els.optSameFolder) els.optSameFolder.disabled = namingOn;
   }
 
   function sanitizePreview(s) {
@@ -210,6 +214,12 @@
     const folderTpl = namingOn ? ((els.tplFolder && els.tplFolder.value) || '').trim() : '';
     if (folderTpl) {
       els.pathPreview.textContent = expandTpl(folderTpl, previewCtx()) + '/';
+      return;
+    }
+    // List page with "all images in one folder": a single author-named level only
+    if (!namingOn && scan && scan.kind === 'cards' && els.optSameFolder && els.optSameFolder.checked) {
+      const custom = sanitizePreview((els.optFolderName && els.optFolderName.value) || '');
+      els.pathPreview.textContent = (custom || scan.authorId || 'author ID') + '/';
       return;
     }
     if (!scan || scan.kind !== 'post') { els.pathPreview.textContent = 'Author/YYYY-MM-DD-Title/'; return; }
@@ -274,6 +284,7 @@
       updateNamingUI();       // and the {authorId} shown in the naming preview
       renderSelectionState();
       show(els.cardsBox, true);
+      show(els.cardsActions, true);   // download buttons sit below the date filter
     } else {
       els.pageKind.textContent = 'Unsupported page';
       showError('This page is neither a post page nor a post list. Open a Pawchive post or author page and try again.');
@@ -346,11 +357,24 @@
   if (els.cFrom) els.cFrom.addEventListener('change', saveOptions);
   if (els.cTo) els.cTo.addEventListener('change', saveOptions);
   if (els.optImagesOnly) els.optImagesOnly.addEventListener('change', () => { updateSameFolderUI(); saveOptions(); });
-  if (els.optSameFolder) els.optSameFolder.addEventListener('change', () => { updateSameFolderUI(); saveOptions(); });
+  // Two directory rules are mutually exclusive: turning one on turns the other off
+  if (els.optSameFolder) els.optSameFolder.addEventListener('change', () => {
+    if (els.optSameFolder.checked && els.optNaming && els.optNaming.checked) {
+      els.optNaming.checked = false;
+      updateNamingUI();
+    }
+    updateSameFolderUI();
+    saveOptions();
+  });
   if (els.optFolderName) els.optFolderName.addEventListener('change', saveOptions);
   buildChips(els.chipsFolder, FOLDER_TOKENS, els.tplFolder);
   buildChips(els.chipsFile, FILE_TOKENS, els.tplFile);
-  if (els.optNaming) els.optNaming.addEventListener('change', () => { updateNamingUI(); updateSameFolderUI(); saveOptions(); });
+  if (els.optNaming) els.optNaming.addEventListener('change', () => {
+    if (els.optNaming.checked && els.optSameFolder && els.optSameFolder.checked) els.optSameFolder.checked = false;
+    updateNamingUI();
+    updateSameFolderUI();
+    saveOptions();
+  });
   [els.tplFolder, els.tplFile].forEach((el) => {
     if (!el) return;
     el.addEventListener('input', () => { updatePreviewLine(); updatePathPreview(); });

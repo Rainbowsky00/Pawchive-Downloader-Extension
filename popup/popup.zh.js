@@ -8,6 +8,7 @@
     pageKind: $('pageKind'),
     errorBox: $('errorBox'),
     postBox: $('postBox'), cardsBox: $('cardsBox'), optBox: $('optBox'), actionBox: $('actionBox'),
+    cardsActions: $('cardsActions'),
     pAuthor: $('pAuthor'), pTitle: $('pTitle'), pDate: $('pDate'), pCounts: $('pCounts'),
     cUrl: $('cUrl'), cCount: $('cCount'), cDelay: $('cDelay'), selStatus: $('selStatus'),
     cFrom: $('cFrom'), cTo: $('cTo'), btnPageSelect: $('btnPageSelect'),
@@ -32,7 +33,7 @@
   // 检测到不一致时给出明确的修复指引，而不是静默失效。
   const REQUIRED_IDS = ['pageKind', 'errorBox', 'optRename', 'optNaming', 'tplFolder', 'tplFile',
     'cFrom', 'cTo', 'btnPageSelect', 'btnCrawlAll', 'optImagesOnly', 'optSameFolder', 'optFolderName',
-    'btnDownload', 'dlBox', 'btnResume', 'verText'];
+    'cardsActions', 'btnDownload', 'dlBox', 'btnResume', 'verText'];
   const missingEls = REQUIRED_IDS.filter((id) => !document.getElementById(id));
   if (missingEls.length) {
     document.title = '⚠ Pawchive 插件需要彻底重启浏览器';
@@ -91,6 +92,8 @@
     if (els.optSameFolder) els.optSameFolder.checked = !!o.sameFolder;
     if (els.optFolderName) els.optFolderName.value = o.folderName || '';
     if (els.optNaming) els.optNaming.checked = !!o.naming;
+    // 老版本可能同时存了命名规则和「同一文件夹」：以「同一文件夹」为准（用户点它就是要只有一层目录）
+    if (els.optNaming && els.optSameFolder && els.optSameFolder.checked) els.optNaming.checked = false;
     if (els.tplFolder) els.tplFolder.value = o.folderTemplate || '';
     if (els.tplFile) els.tplFile.value = o.fileTemplate || '';
     updateNamingUI();
@@ -187,19 +190,19 @@
     els.tplPreview.textContent = `示例：${folder}/${name}`;
   }
 
-  // 「同一文件夹」只在勾了「只下载图片」时出现；文件夹名输入框只在勾了「同一文件夹」时出现。
-  // 自定义命名规则开启后目录由文件夹模板决定，这一组开关整体隐藏（后台也忽略它们）。
+  // 「全部存到同一个文件夹」是一个独立开关：勾了它就只留一层「作者（或自定义名）/」目录，
+  // 不再按帖子建「日期-标题」子目录，也不再需要先勾「只下载图片」。
+  // 但它和「自定义命名规则」是两套目录规则，同时开启会互相打架，这里做成互斥。
   function updateSameFolderUI() {
-    const imagesOn = !!(els.optImagesOnly && els.optImagesOnly.checked);
+    const sameOn = !!(els.optSameFolder && els.optSameFolder.checked);
     const namingOn = !!(els.optNaming && els.optNaming.checked);
-    if (els.sameFolderField) show(els.sameFolderField, imagesOn && !namingOn);
-    if ((!imagesOn || namingOn) && els.optSameFolder) els.optSameFolder.checked = false;
-    const nameOn = imagesOn && !namingOn && !!(els.optSameFolder && els.optSameFolder.checked);
-    if (els.folderNameRow) show(els.folderNameRow, nameOn);
+    if (els.sameFolderField) show(els.sameFolderField, true);   // 始终可见
+    if (els.folderNameRow) show(els.folderNameRow, sameOn && !namingOn);
     if (els.optFolderName) {
       const def = (scan && scan.authorId) || '作者 ID';
       els.optFolderName.placeholder = `留空 = ${def}`;   // 默认值就是作者 ID
     }
+    if (els.optSameFolder) els.optSameFolder.disabled = namingOn;
   }
 
   function sanitizePreview(s) {
@@ -211,6 +214,12 @@
     const folderTpl = namingOn ? ((els.tplFolder && els.tplFolder.value) || '').trim() : '';
     if (folderTpl) {
       els.pathPreview.textContent = expandTpl(folderTpl, previewCtx()) + '/';
+      return;
+    }
+    // 列表页勾了「全部存到同一个文件夹」：目录只有一层作者文件夹
+    if (!namingOn && scan && scan.kind === 'cards' && els.optSameFolder && els.optSameFolder.checked) {
+      const custom = sanitizePreview((els.optFolderName && els.optFolderName.value) || '');
+      els.pathPreview.textContent = (custom || scan.authorId || '作者 ID') + '/';
       return;
     }
     if (!scan || scan.kind !== 'post') { els.pathPreview.textContent = '作者/年-月-日-标题/'; return; }
@@ -275,6 +284,7 @@
       updateNamingUI();       // 命名预览里的 {authorId} 也要跟着变
       renderSelectionState();
       show(els.cardsBox, true);
+      show(els.cardsActions, true);   // 下载按钮在「筛选日期」下方
     } else {
       els.pageKind.textContent = '不支持的页面';
       showError('当前页面既不是帖子详情页，也没有帖子列表。请打开 Pawchive 的帖子或作者页面后重试。');
@@ -350,11 +360,24 @@
   if (els.cFrom) els.cFrom.addEventListener('change', saveOptions);
   if (els.cTo) els.cTo.addEventListener('change', saveOptions);
   if (els.optImagesOnly) els.optImagesOnly.addEventListener('change', () => { updateSameFolderUI(); saveOptions(); });
-  if (els.optSameFolder) els.optSameFolder.addEventListener('change', () => { updateSameFolderUI(); saveOptions(); });
+  // 两套目录规则互斥：勾了「同一文件夹」就关掉命名规则，反之亦然，避免同时生效互相覆盖
+  if (els.optSameFolder) els.optSameFolder.addEventListener('change', () => {
+    if (els.optSameFolder.checked && els.optNaming && els.optNaming.checked) {
+      els.optNaming.checked = false;
+      updateNamingUI();
+    }
+    updateSameFolderUI();
+    saveOptions();
+  });
   if (els.optFolderName) els.optFolderName.addEventListener('change', saveOptions);
   buildChips(els.chipsFolder, FOLDER_TOKENS, els.tplFolder);
   buildChips(els.chipsFile, FILE_TOKENS, els.tplFile);
-  if (els.optNaming) els.optNaming.addEventListener('change', () => { updateNamingUI(); updateSameFolderUI(); saveOptions(); });
+  if (els.optNaming) els.optNaming.addEventListener('change', () => {
+    if (els.optNaming.checked && els.optSameFolder && els.optSameFolder.checked) els.optSameFolder.checked = false;
+    updateNamingUI();
+    updateSameFolderUI();
+    saveOptions();
+  });
   [els.tplFolder, els.tplFile].forEach((el) => {
     if (!el) return;
     el.addEventListener('input', () => { updatePreviewLine(); updatePathPreview(); });
