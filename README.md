@@ -10,6 +10,7 @@ reliable filenames even when other download extensions are installed.
 | Document | What it covers |
 |---|---|
 | [Custom download modules](docs/custom-download-guide.md) | Every download switch explained — images only, one folder for all images, rename files, custom naming rules, per-post delay, date filter — plus priority rules, combination examples and FAQ |
+| [Release notes v1.9.0](docs/RELEASE_NOTES_v1.9.0.md) | Full 1.9.0 change list — incremental downloads, failed-item retry, single-language codebase |
 | [Release notes v1.8.1](docs/RELEASE_NOTES_v1.8.1.md) | Full 1.8.1 change list |
 | [Release notes v1.8.0](docs/RELEASE_NOTES_v1.8.0.md) | Full 1.8.0 change list |
 | [PRIVACY.md](PRIVACY.md) | Permission usage and data handling |
@@ -64,8 +65,16 @@ reliable filenames even when other download extensions are installed.
   (late enqueue requests from the stopped crawl are rejected — nothing restarts by itself).
 - **Edge-safe filenames** — the extension registers as the filename provider; if
   another download extension overrides names, the UI tells you how to fix it.
-- **Bilingual UI** — Simplified Chinese for `zh-CN` / `zh-Hans`, English for every other
-  locale (including `zh-TW` / `zh-HK`). Picked automatically from the browser language.
+- **Incremental downloads** — tick **Skip posts already downloaded (incremental)** (on by
+  default) to skip posts that were fully downloaded before for the same author. Records are
+  stored per author with a capped history; an images-only run never hides a later full
+  download, and **Download this post** always downloads. Turn the switch off to force a
+  re-download.
+- **Failed items & retry** — failed tasks keep their filename and error reason. The popup and
+  the monitor window list them and offer a one-click **Retry failed** button that re-queues
+  every failed job.
+- **English-only UI** — one implementation and one English locale bundle for every browser
+  language.
 
 ## Install
 
@@ -145,22 +154,23 @@ allowed to access and archive, and respect the rights of the original creators.
 ## Development
 
 ```bash
-# Offline unit tests (filename/queue logic, 67 checks)
+# Offline unit tests (filename/queue logic, 77 checks)
 node test_background.js
 
 # Browser probes (load the unpacked extension via CDP, Edge/Chrome)
 node test/sw_download_probe.mjs edge          # download pipeline + naming
 PW_NOISY=1 node test/sw_download_probe.mjs edge   # with a conflicting extension
 node test/scan_id_probe.mjs <author-url>      # author-ID detection
-node test/lang_probe.mjs                      # UI language switching
 node test/local_sequential_probe.mjs          # post picker + per-post pipeline (local fixture)
-node test/popup_selection_probe.mjs           # popup checkbox UI + folder-name field + naming rules
+node test/popup_selection_probe.mjs           # popup list-page actions, folder-name field, naming rules
 node test/same_folder_probe.mjs               # "one folder" batch: single author-level directory
 node test/local_images_probe.mjs              # images-only batch, custom folder, naming templates, pause / SW restart
 node test/popup_ids_check.js                  # popup HTML ids vs JS references
+node test/local_sequential_probe.mjs          # picker download + per-post pipeline
+node test/incremental_probe.mjs               # incremental skip: second run skips downloaded posts
 
 # Build a store package (excludes test/ and docs/, single manifest.json)
-python build_store_zip.py
+python build_store_zip.py [dist-dir]
 ```
 
 ## License

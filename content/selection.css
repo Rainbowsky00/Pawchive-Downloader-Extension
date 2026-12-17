@@ -1,4 +1,4 @@
-/* Pawchive Downloader - 页面内勾选 UI（只在选择模式下使用这些 class） */
+/* Pawchive Downloader - in-page selection UI (these classes are only used in selection mode) */
 
 article.post-card.pwdl-card {
   position: relative !important;
@@ -20,7 +20,7 @@ article.post-card.pwdl-card.is-sel::after {
   z-index: 1;
 }
 
-/* 卡片左上角的勾选框（与 <a> 同级，点它不会跳转） */
+/* Checkbox at the top-left of a card (sibling of <a>, clicking it does not navigate) */
 .pwdl-box {
   position: absolute;
   top: 8px;
@@ -58,7 +58,7 @@ article.post-card.pwdl-card.is-sel .pwdl-box {
   border-color: #ff8a3d;
 }
 
-/* 右下角浮动工具条 */
+/* Floating toolbar at the bottom-right */
 .pwdl-bar {
   position: fixed;
   right: 18px;

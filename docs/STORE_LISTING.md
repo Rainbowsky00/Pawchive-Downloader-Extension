@@ -27,7 +27,7 @@ Pawchive Downloader helps you archive posts from pawchive.pw as a clean, numbere
 • Author pages: crawl the current page or all pages, with an optional publish-date range; optionally images only, collecting all of that author's images in a single folder whose name you can set (author ID by default).
 • Queue controls: pause, resume, stop, live progress and diagnostics in a separate monitor window. Pause cancels in-flight downloads and keeps the queue paused even after the browser restarts.
 • Edge-safe names: the extension re-registers as the filename provider; if another download extension overrides names, the UI tells you how to fix it.
-• Language: Simplified Chinese UI for zh-CN/zh-Hans; English for all other locales, including zh-TW.
+• Language: English UI for every browser locale.
 
 The extension works only on pawchive.pw. It does not collect or transmit personal data. All options, queue state and history stay in your browser profile.
 
@@ -35,35 +35,6 @@ Not affiliated with Pawchive or any platform whose content is archived. Please r
 ```
 
 **Search terms:** pawchive, downloader, archive, image downloader, fanbox, patreon, bulk download, gallery
-
-## Listing (Simplified Chinese, optional)
-
-**名称：** Pawchive 下载器
-
-**简短描述：** 按「作者/年-月-日-标题」归档下载 Pawchive 帖子原图与视频，自动编号、收集网盘链接，Edge 下稳定保留文件名。
-
-**详细描述：**
-
-```
-Pawchive 下载器用于把 pawchive.pw 的帖子归档为本地编号文件。
-
-• 原图原视频：读取帖子文件链接，跳过懒加载缩略图。
-• 自动目录：作者/年-月-日-帖子标题/，自动清理 emoji 和非法字符。
-• 自定义命名规则：可选择性地自定义目录结构和文件名（作者 ID、作者名、日期、年月日、标题、帖子 ID、序号、原文件名、扩展名等占位符）；只开放命名，下载位置与绝对路径不可设置，弹窗内实时显示示例。
-• 统一编号：按总数使用 1–9、01–99 或 001–999，视频一起编号。
-• links.txt：收集 Dropbox / Google Drive / Mega / Terabox / OneDrive / PikPak / synology.me 等网盘链接和视频链接；帖子 Downloads 区的附件也会直接下载，压缩包密码写入 links.txt。
-• 视频直接下载。
-• 网页内勾选：在作者页点「勾选当前页面需要下载的帖子」，弹窗关闭，帖子卡片出现勾选框，右下角工具条支持全选本页/全部分页、清空、开始、停止。
-• 批量下载：作者页可一键下载该作者的全部帖子，也可只下载图片；勾选「图片全部存到同一个文件夹」后，该作者的图片统一落到一个目录，目录名可自定义（留空则用作者 ID）。
-• 队列控制：暂停、继续、结束，独立监控小窗显示实时进度与诊断；暂停会中断在途下载，浏览器重启后仍保持暂停。
-• Edge 文件名：自动注册命名监听；若被其他下载扩展抢占，界面会提示处理方式。
-• 语言：简体中文（zh-CN/zh-Hans）显示中文，繁体中文及其他语言显示英文。
-
-仅支持 pawchive.pw；不收集、不上传个人数据，选项与队列状态只保存在浏览器本地。
-
-与 Pawchive 及被归档平台无关联，请遵守版权规定，只下载你有权访问的内容。
-```
-
 ## Permission justifications (Partner Center)
 
 - **downloads** — Required to save images, videos and links.txt into the user's download folder.

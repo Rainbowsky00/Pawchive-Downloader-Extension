@@ -1,5 +1,5 @@
-// 验证列表页 ID 文案：应返回 <渠道>-<作者ID>，例如 fanbox-creator
-// 用法：node test/scan_id_probe.mjs [作者页URL]
+// Verify list page ID text: should return <service>-<authorId>, e.g. fanbox-creator
+// Usage: node test/scan_id_probe.mjs [author page URL]
 import { spawn, execSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -44,7 +44,7 @@ async function connect() {
     } catch { /* retry */ }
     await sleep(400);
   }
-  throw new Error('CDP 未就绪');
+  throw new Error('CDP not ready');
 }
 const ev = async (expr, sid) => {
   const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }, sid);
@@ -65,7 +65,7 @@ const ev = async (expr, sid) => {
     await sleep(1500);
     const n = await ev(`document.querySelectorAll('article.post-card').length`, gsid).catch(() => 0);
     if (n > 0) break;
-    if (i % 10 === 0) log('等待页面…');
+    if (i % 10 === 0) log('waiting for page…');
   }
 
   const popup = await send('Target.createTarget', { url: `chrome-extension://${extId}/popup/popup.html` });
@@ -82,13 +82,13 @@ const ev = async (expr, sid) => {
   }
   log('scan:', JSON.stringify({ kind: scan && scan.kind, cards: scan && scan.cards && scan.cards.length, authorId: scan && scan.authorId }));
   if (!scan || !scan.authorId) {
-    log('!! 未获取到作者 ID');
+    log('!! could not get author ID');
     process.exitCode = 2;
   } else {
-    log('✓ 作者 ID:', scan.authorId);
+    log('✓ author ID:', scan.authorId);
   }
 
-  // 模拟 htmx 换页后 <head> meta 仍是上一页：ID 应仍来自当前 URL + 可见作者名
+  // Simulate stale <head> meta after htmx navigation: ID should still come from current URL + visible author name
   try {
     await ev(`(() => {
       const a = document.querySelector('meta[name="artist_name"]');
@@ -101,13 +101,13 @@ const ev = async (expr, sid) => {
     const scan2 = await ev(`chrome.tabs.sendMessage(${tabId}, { type: 'pawchiveScan' })`, psid);
     log('scan (stale meta):', JSON.stringify({ authorId: scan2 && scan2.authorId }));
     if (!scan2 || !scan2.authorId || /stale/i.test(scan2.authorId)) {
-      log('!! stale meta 仍影响 ID');
+      log('!! stale meta still affects ID');
       process.exitCode = 2;
     } else {
-      log('✓ stale meta 不影响 ID');
+      log('✓ stale meta does not affect ID');
     }
   } catch (e) {
-    log('!! stale meta 测试失败:', e.message);
+    log('!! stale meta test failed:', e.message);
     process.exitCode = 2;
   }
 

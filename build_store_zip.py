@@ -4,8 +4,8 @@
 Only the files the extension actually needs at runtime are included, so test
 fixtures (which contain their own manifest.json) never end up in the package.
 
-Usage:  python build_store_zip.py
-Output: pawchive-downloader-store-<version>.zip (next to this script)
+Usage:  python build_store_zip.py [dist-dir]
+Output: pawchive-downloader-<version>.zip (next to this script; also copied to dist-dir if given)
 """
 import json
 import os
@@ -19,8 +19,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 INCLUDE = [
     "manifest.json",
     "background.js",
-    "lang.js",
-    "redirect.js",
     "offscreen.html",
     "offscreen.js",
     "_locales/",
@@ -61,10 +59,9 @@ def main():
         print(f"ERROR: expected exactly 1 manifest.json, found {manifests}")
         sys.exit(1)
 
-    # Copy the finished package into the sibling 打包 folder when present
-    # (repo layout: .../pawchive-downloader/项目目录/<this repo>, so ../../打包).
-    pkg_dir = os.path.normpath(os.path.join(HERE, "..", "..", "打包"))
-    if os.path.isdir(pkg_dir):
+    # Optionally copy the finished package into a distribution directory passed on the command line.
+    pkg_dir = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else ""
+    if pkg_dir and os.path.isdir(pkg_dir):
         import shutil
         shutil.copy2(out, os.path.join(pkg_dir, os.path.basename(out)))
         print("copied to:", os.path.join(pkg_dir, os.path.basename(out)))

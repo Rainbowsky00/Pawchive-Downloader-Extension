@@ -1,4 +1,4 @@
-/** background.js 逻辑桩测试：命名规则、补零、emoji 清理、links.txt、去重、持久化 */
+/** background.js logic stub tests: naming rules, zero padding, emoji cleanup, links.txt, dedupe, persistence, v1.9 features */
 const fs = require('fs');
 const path = require('path');
 
@@ -7,9 +7,9 @@ const dlListeners = [];
 const dlState = { hold: false, held: [], fireState: null };
 const memStorage = { data: {} };
 globalThis.__pwTestFast = true;
-   // 跳过限速间隔
+   // Skip rate-limit interval
 
-// fetch 桩：返回 1KB 假二进制；可切换为 429 / 404
+// fetch stub: returns 1KB fake binary; can switch to 429 / 404
 const fetchState = { mode: 'ok' };
 globalThis.fetch = async (url) => {
   if (fetchState.mode === '429') return { ok: false, status: 429, headers: new Headers() };
@@ -33,7 +33,7 @@ globalThis.chrome = {
     onStartup: { addListener() {} },
     onMessage: { listeners: [], addListener(fn) { this.listeners.push(fn); } },
     onConnect: { addListener() {} },
-    // offscreen 模拟：pwSaveBlob 消息立即回 ack（测试桩环境无真实 offscreen 文档）
+    // offscreen mock: pwSaveBlob messages are acknowledged immediately (no real offscreen document in stub env)
     sendMessage(msg) {
       if (msg && msg.type === 'pwSaveBlob') {
         setTimeout(() => {
@@ -45,7 +45,7 @@ globalThis.chrome = {
     lastError: null,
     getPlatformInfo(cb) { if (cb) cb({}); return Promise.resolve({}); },
     getURL(p) { return 'chrome-extension://test/' + p; },
-    getContexts(cfg) { return Promise.resolve([]); }   // 单测环境无 offscreen 文档
+    getContexts(cfg) { return Promise.resolve([]); }   // no offscreen document in unit test env
   },
   offscreen: {
     createDocument(cfg) { return Promise.resolve(); }
@@ -71,11 +71,11 @@ globalThis.chrome = {
     onRemoved: { addListener() {} }
   },
   downloads: {
-    // 同步模拟：download() 立即接受并立即触发 complete 事件（hold 模式下挂起待 release）
+    // Synchronous mock: download() accepts immediately and fires complete (hold mode keeps them pending until release)
     download(opts, cb) {
       const id = captured.length + 1000;
       captured.push(Object.assign({ _id: id }, opts));
-      if (dlState.hold) dlState.held.push(id);   // 先登记 hold，再触发回调（search 兜底需要）
+      if (dlState.hold) dlState.held.push(id);   // register hold before callback (search fallback needs it)
       cb(id);
       if (dlState.hold) return;
       if (dlState.fireState) {
@@ -100,15 +100,15 @@ globalThis.chrome = {
       const id = query && query.id;
       const it = captured.find((c) => c._id === id);
       if (it && dlState.hold && dlState.held.includes(id)) {
-        cb([{ id, state: 'in_progress' }]);   // hold 模式：挂起的任务不报完成
+        cb([{ id, state: 'in_progress' }]);   // hold mode: pending tasks do not report complete
         return;
       }
       if (it && dlState.fireState) {
-        // 与 fireState 一致：注入的失败状态也会被 search 兜底读到
+        // Consistent with fireState: injected failure states are also seen by the search fallback
         cb([{ id, state: dlState.fireState, error: dlState.fireState === 'interrupted' ? 'SERVER_FAILED' : '' }]);
         return;
       }
-      cb(it ? [{ id, state: 'complete', bytesReceived: 2048 }] : []);
+      cb(it ? [{ id, state: 'complete', bytesReceived: dlState.zeroBytes ? 0 : 2048 }] : []);
     },
     onChanged: {
       addListener(fn) { dlListeners.push(fn); },
@@ -118,7 +118,7 @@ globalThis.chrome = {
 };
 
 const src = fs.readFileSync(path.join(__dirname, 'background.js'), 'utf8');
-// 同一个 eval 内导出引用（间接 eval 的 const 不会进入全局词法环境）
+// Export references inside the same eval (const from indirect eval does not enter the global lexical env)
 (0, eval)(src + '\n;globalThis.__bg = { state, queue, doneSet, postStats };');
 
 let pass = 0, fail = 0;
@@ -135,7 +135,7 @@ function releaseHeld() {
   ids.forEach((id) => dlListeners.forEach((fn) => fn({ id, state: { current: 'complete' } })));
 }
 
-// 等待并发泵真正排空（限速节拍引入真实定时器，需轮询）
+// Wait for the concurrent pump to really drain (rate-limit pacing uses real timers, poll)
 async function drain() {
   const bg = () => globalThis.__bg;
   for (let i = 0; i < 400; i++) {
@@ -149,24 +149,24 @@ async function drain() {
 const clearDone = () => globalThis.__bg.doneSet.clear();
 
 (async () => {
-  /* 1. 补零规则 */
-  eq([1, 5, 9].map(i => padIndex(i, 9)), ['1', '5', '9'], '9 个以内：1-9 无补零');
-  eq([1, 9, 10, 25, 99].map(i => padIndex(i, 99)), ['01', '09', '10', '25', '99'], '10-99：前 9 个补 0');
-  eq([1, 9, 10, 99, 100, 150, 999].map(i => padIndex(i, 150)), ['001', '009', '010', '099', '100', '150', '999'], '100-999：1-9 补 00，10-99 补 0');
-  eq([1, 9, 10, 99, 100, 999, 1000].map(i => padIndex(i, 1000)), ['0001', '0009', '0010', '0099', '0100', '0999', '1000'], '1000：补 0 宽度 4');
+  /* 1. Zero-padding rules */
+  eq([1, 5, 9].map(i => padIndex(i, 9)), ['1', '5', '9'], 'up to 9: 1-9 without padding');
+  eq([1, 9, 10, 25, 99].map(i => padIndex(i, 99)), ['01', '09', '10', '25', '99'], '10-99: first 9 padded to 2 digits');
+  eq([1, 9, 10, 99, 100, 150, 999].map(i => padIndex(i, 150)), ['001', '009', '010', '099', '100', '150', '999'], '100-999: 1-9 padded to 3 digits, 10-99 to 2');
+  eq([1, 9, 10, 99, 100, 999, 1000].map(i => padIndex(i, 1000)), ['0001', '0009', '0010', '0099', '0100', '0999', '1000'], '1000: padding width 4');
 
-  /* 2. emoji / 非法字符清理 */
-  eq(stripEmoji('🔥Test “title” with emoji😀🫡~'), 'Test “title” with emoji~', 'emoji 全部移除，普通标点保留');
-  eq(sanitizeText('A steamy bath~', 80), 'A steamy bath~', '普通标题不变');
-  eq(sanitizeText('Re: File/Update? *Beta* v1.0.', 80), 'Re File Update Beta v1.0', '非法字符替换、结尾点清除');
-  eq(sanitizeText('很长'.repeat(60), 80).length, 80, '标题限长 80');
+  /* 2. Emoji / invalid character cleanup */
+  eq(stripEmoji('🔥Test “title” with emoji😀🫡~'), 'Test “title” with emoji~', 'all emoji removed, normal punctuation kept');
+  eq(sanitizeText('A steamy bath~', 80), 'A steamy bath~', 'normal title unchanged');
+  eq(sanitizeText('Re: File/Update? *Beta* v1.0.', 80), 'Re File Update Beta v1.0', 'invalid chars replaced, trailing dot removed');
+  eq(sanitizeText('Long title '.repeat(20), 80).length, 80, 'title capped at 80 chars');
 
-  /* 3. 路径拼接 */
-  eq(joinPath(['', 'Kouki', '2026-11-09-A steamy bath~']), 'Kouki/2026-11-09-A steamy bath~', '根目录为空时无多余段');
-  eq(joinPath(['Pawchive', 'Kouki', 'sub']), 'Pawchive/Kouki/sub', '根目录保留');
-  eq(joinPath(['a/b', '..\\c', 'd']), 'a/b/c/d', '根目录允许多级且去掉 ..');
+  /* 3. Path joining */
+  eq(joinPath(['', 'Kouki', '2026-11-09-A steamy bath~']), 'Kouki/2026-11-09-A steamy bath~', 'no extra segment when root is empty');
+  eq(joinPath(['Pawchive', 'Kouki', 'sub']), 'Pawchive/Kouki/sub', 'root segment kept');
+  eq(joinPath(['a/b', '..\\c', 'd']), 'a/b/c/d', 'root may have multiple levels and .. is dropped');
 
-  /* 4. 完整帖子入队（真实 example 数据） */
+  /* 4. Full post enqueue (real example data) */
   const payload = {
     kind: 'post',
     pageUrl: 'https://pawchive.pw/patreon/user/69106319/post/174845157',
@@ -192,7 +192,7 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
 
   enqueuePost(payload, { rename: true, root: '' });
   await drain();
-  eq(captured.length, 8, '5 图 + 2 视频 + 1 links.txt = 8 个任务');
+  eq(captured.length, 8, '5 images + 2 videos + 1 links.txt = 8 tasks');
   const files = captured.map(c => c.filename);
   eq(files.slice(0, 7), [
     'Kouki/2026-11-09-A steamy bath~/1.jpeg',
@@ -202,19 +202,19 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
     'Kouki/2026-11-09-A steamy bath~/5.jpeg',
     'Kouki/2026-11-09-A steamy bath~/6.mp4',
     'Kouki/2026-11-09-A steamy bath~/7.mp4'
-  ], '重命名模式：图片与视频按顺序统一编号 1-7（扩展名保留）');
+  ], 'rename mode: images and videos numbered 1-7 in order (extensions kept)');
   const txtJob = captured.find(c => c.filename.endsWith('links.txt'));
-  eq(!!txtJob, true, '生成 links.txt');
+  eq(!!txtJob, true, 'links.txt generated');
   if (txtJob) {
     const txt = decodeURIComponent(txtJob.url.replace('data:text/plain;charset=utf-8,', ''));
-    eq(/【云盘链接】 ?\(2\)|【Cloud storage links】 ?\(2\)|\[云盘链接\] ?\(2\)|\[Cloud storage links\] ?\(2\)/.test(txt) && txt.includes('https://mega.nz/file/abc'), true, 'txt 含云盘链接段');
-    eq(/【视频链接】 ?\(1\)|【Video links】 ?\(1\)|\[视频链接\] ?\(1\)|\[Video links\] ?\(1\)/.test(txt) && txt.includes('abc.mp4'), true, 'txt 含视频链接段');
-    eq(/帖子[：:]|"A steamy bath~"|Post[：:]/.test(txt) && /作者[：:]|Author[：:]/.test(txt) && txt.includes('Kouki'), true, 'txt 头部含标题与作者');
+    eq(/\[Cloud storage links\] ?\(2\)/.test(txt) && txt.includes('https://mega.nz/file/abc'), true, 'txt has cloud storage links section');
+    eq(/\[Video links\] ?\(1\)/.test(txt) && txt.includes('abc.mp4'), true, 'txt has video links section');
+    eq(txt.includes('Post: ') && txt.includes('Author: ') && txt.includes('Kouki'), true, 'txt header has title and author');
   }
 
-  /* 5. 不重命名模式 + emoji 标题 + 大数量补零 */
+  /* 5. No-rename mode + emoji title + large count padding */
   const bigPayload = JSON.parse(JSON.stringify(payload));
-  bigPayload.title = '🔥Emo😀ji 标题/测试?';
+  bigPayload.title = '🔥Emo😀ji Title/Test?';
   bigPayload.images = Array.from({ length: 123 }, (_, i) => ({
     url: `https://n1.pawchive.pw/data/a/${i}.jpeg?f=pic${i}.jpeg`, filename: `pic${i}.jpeg`, ext: 'jpeg'
   }));
@@ -222,12 +222,12 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   enqueuePost(bigPayload, { rename: true, root: 'Pawchive' });
   await drain();
   const bigFiles = captured.slice(8).map(c => c.filename);
-  eq(bigFiles[0], 'Pawchive/Kouki/2026-11-09-Emoji 标题 测试/001.jpeg', '123 张：第 1 张补 00，emoji 与非法字符已清理');
-  eq(bigFiles[9], 'Pawchive/Kouki/2026-11-09-Emoji 标题 测试/010.jpeg', '第 10 张补 0');
-  eq(bigFiles[99], 'Pawchive/Kouki/2026-11-09-Emoji 标题 测试/100.jpeg', '第 100 张正常');
-  eq(bigFiles.length, 123, '共 123 个任务');
+  eq(bigFiles[0], 'Pawchive/Kouki/2026-11-09-Emoji Title Test/001.jpeg', '123 files: first padded to 00, emoji and invalid chars cleaned');
+  eq(bigFiles[9], 'Pawchive/Kouki/2026-11-09-Emoji Title Test/010.jpeg', '10th padded to 2 digits');
+  eq(bigFiles[99], 'Pawchive/Kouki/2026-11-09-Emoji Title Test/100.jpeg', '100th numbered normally');
+  eq(bigFiles.length, 123, '123 tasks in total');
 
-  /* 6. 不重命名：保留 ?f= 原始文件名 */
+  /* 6. No rename: keep original ?f= filenames */
   const smallPayload = JSON.parse(JSON.stringify(payload));
   smallPayload.images = smallPayload.images.slice(0, 3);
   smallPayload.videos = []; smallPayload.links = { drive: [], video: [], attach: [] };
@@ -237,53 +237,53 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
     'Kouki/2026-11-09-A steamy bath~/IMG_4566.jpeg',
     'Kouki/2026-11-09-A steamy bath~/IMG_4567.jpeg',
     'Kouki/2026-11-09-A steamy bath~/IMG_4568.jpeg'
-  ], '不重命名：保留 ?f= 原始文件名');
+  ], 'no rename: keep original ?f= filenames');
 
-  /* 7. 无视频无链接时不生成 txt + 重复入队去重 */
+  /* 7. No links.txt when there are no videos/links + duplicate enqueue dedupe */
   const noLinks = JSON.parse(JSON.stringify(payload));
   noLinks.videos = []; noLinks.links = { drive: [], video: [], attach: [] };
   enqueuePost(noLinks, { rename: true, root: '' });
   await drain();
-  eq(captured.length, 134, '重复入队被 doneSet 去重后：0 新任务（134 = 8+123+3）');
+  eq(captured.length, 134, 'duplicate enqueue deduped by doneSet: 0 new tasks (134 = 8+123+3)');
 
   clearDone();
   enqueuePost(noLinks, { rename: true, root: '' });
   await drain();
-  eq(captured.length, 139, '清空 doneSet 后重新入队 5 个图片任务');
-  eq(globalThis.__bg.state.deduped, 5, '去重计数 = 5');
+  eq(captured.length, 139, 're-enqueue after clearing doneSet adds 5 image tasks');
+  eq(globalThis.__bg.state.deduped, 5, 'dedupe count = 5');
 
-  /* 8. 持久化：队列排空后 storage 无残留（等 400ms 防抖写入） */
+  /* 8. Persistence: no leftover tasks in storage after the queue drains (wait for 400ms debounce) */
   await new Promise((r) => setTimeout(r, 700));
-  eq((memStorage.data.pawchiveDlQueue || []).length, 0, '队列排空后 storage 中无残留任务');
+  eq((memStorage.data.pawchiveDlQueue || []).length, 0, 'no leftover tasks in storage after drain');
 
-  /* 9. 同名帖子串档防护：同日期+标题但不同 postId → 自动加 [id] 后缀 */
+  /* 9. Same-name post protection: same date+title but different postId -> append [id] suffix */
   const dupA = JSON.parse(JSON.stringify(payload));
   dupA.postId = '7234424'; dupA.title = 'KEEP OUT!'; dupA.date = '2024-01-01';
   dupA.images = dupA.images.slice(0, 2); dupA.videos = []; dupA.links = { drive: [], video: [], attach: [] };
   captured.length = 0;
   enqueuePost(dupA, { rename: true, root: '' });
   await drain();
-  eq(captured[0].filename, 'Kouki/2024-01-01-KEEP OUT!/1.jpeg', '首个帖子用基础目录');
+  eq(captured[0].filename, 'Kouki/2024-01-01-KEEP OUT!/1.jpeg', 'first post uses base folder');
 
   const dupB = JSON.parse(JSON.stringify(dupA));
   dupB.postId = '7146142';
   captured.length = 0;
   enqueuePost(dupB, { rename: true, root: '' });
   await drain();
-  eq(captured[0].filename.startsWith('Kouki/2024-01-01-KEEP OUT! [7146142]/'), true, '同名不同帖自动加 [postId] 后缀');
+  eq(captured[0].filename.startsWith('Kouki/2024-01-01-KEEP OUT! [7146142]/'), true, 'different post with same name gets [postId] suffix');
 
-  // 同一帖子重跑 → 回到同一目录（不会再加后缀）
+  // Re-running the same post -> same folder (no extra suffix)
   captured.length = 0;
   enqueuePost(dupB, { rename: true, root: '' });
   await drain();
-  eq(captured.length, 0, '同帖重跑被 doneSet 全量去重（0 新任务）');
+  eq(captured.length, 0, 're-run of same post fully deduped by doneSet (0 new tasks)');
   captured.length = 0;
   clearDone();
   enqueuePost(dupB, { rename: true, root: '' });
   await drain();
-  eq(captured[0].filename.startsWith('Kouki/2024-01-01-KEEP OUT! [7146142]/'), true, '清空去重后同帖仍用同一目录');
+  eq(captured[0].filename.startsWith('Kouki/2024-01-01-KEEP OUT! [7146142]/'), true, 'after clearing doneSet the same post keeps the same folder');
 
-  /* 10. 队列级去重：未完成的任务重复入队只保留一份（直链挂起期间） */
+  /* 10. Queue-level dedupe: duplicate enqueue of an unfinished task keeps only one copy (while direct link is pending) */
   clearDone();
   captured.length = 0;
   dlState.hold = true;
@@ -294,37 +294,37 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   const heldCount = captured.length;
   enqueuePost(smallPayload, { rename: false, root: '' });
   await drain();
-  eq(globalThis.__bg.state.deduped - dedBefore, 3, '未完成任务的重复入队被 pendingSet 去重');
+  eq(globalThis.__bg.state.deduped - dedBefore, 3, 'duplicate enqueue of unfinished tasks deduped by pendingSet');
   dlState.hold = false;
   const compBefore = globalThis.__pawchiveBg.getState().completed;
   releaseHeld();
   await drain();
-  eq(globalThis.__pawchiveBg.getState().completed - compBefore, 3, '放行后 3 个全部完成');
+  eq(globalThis.__pawchiveBg.getState().completed - compBefore, 3, 'all 3 complete after release');
 
-  /* 11.5 暂停：任务失败重试期间暂停 → 任务重新入队（不计失败），继续后完成 */
+  /* 11.5 Pause: pause during failure retry backoff -> task is re-queued (not failed), completes after resume */
   clearDone();
   captured.length = 0;
   dlState.hold = false;
-  dlState.fireState = 'interrupted';   // 所有下载尝试都瞬时失败（进入退避重试）
+  dlState.fireState = 'interrupted';   // every download attempt fails transiently (enters backoff retry)
   enqueuePost(smallPayload, { rename: false, root: '' });
-  await sleepMsWrap(40);               // 等首批尝试失败、进入退避
+  await sleepMsWrap(40);               // wait for the first attempts to fail and enter backoff
   const pausedRes = globalThis.__pawchiveBg.pause();
   await drain();
   dlState.fireState = null;
   const stPause = globalThis.__pawchiveBg.getState();
   console.log('   [pd]', JSON.stringify({ q: stPause.queued, c: stPause.completed, f: stPause.failed, items: stPause.items.map(function(i){ return [i.filename.split('/').pop(), i.status]; }) }));
-  eq(stPause.paused, true, '暂停状态生效');
-  eq(stPause.queued > 0, true, '暂停后任务保留在队列（待下载）');
-  eq(stPause.failed, 0, '暂停不产生失败计数');
-  // 继续（恢复正常完成）
+  eq(stPause.paused, true, 'paused state is active');
+  eq(stPause.queued > 0, true, 'tasks stay queued after pause (pending)');
+  eq(stPause.failed, 0, 'pause does not count as failure');
+  // Resume (normal completion restored)
   const resumeBase = stPause.doneCount;
   globalThis.__pawchiveBg.resume();
   await drain();
   const stResume = globalThis.__pawchiveBg.getState();
-  eq(stResume.paused, false, '继续后暂停解除');
-  eq(stResume.doneCount - resumeBase >= 1, true, '继续后任务完成');
+  eq(stResume.paused, false, 'resume clears paused state');
+  eq(stResume.doneCount - resumeBase >= 1, true, 'task completes after resume');
 
-  /* 12. 结束下载：清空剩余队列，已完成文件保留，在途自然收尾 */
+  /* 12. Stop: clear remaining queue, completed files kept, in-flight downloads finish naturally */
   clearDone();
   captured.length = 0;
   dlState.hold = true;
@@ -334,20 +334,20 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   const stopBase = captured.length;
   console.log('   [stop dbg] after drain captured:', JSON.stringify(captured.map(c => [c._id, c.filename.split('/').pop(), c.url.slice(0, 30)])), '/ held:', JSON.stringify(dlState.held), '/ queued:', globalThis.__bg.queue.length, '/ running:', globalThis.__bg.state.running);
   const stopped = globalThis.__pawchiveBg.stop();
-  eq(stopped.stopped, true, 'stop() 返回成功');
-  eq(globalThis.__bg.queue.length, 0, '队列已清空');
-  eq((memStorage.data.pawchiveDlQueue || []).length, 0, '持久化队列已清除');
-  eq(globalThis.__bg.state.queued, 0, '结束后待下载为 0');
+  eq(stopped.stopped, true, 'stop() returns success');
+  eq(globalThis.__bg.queue.length, 0, 'queue cleared');
+  eq((memStorage.data.pawchiveDlQueue || []).length, 0, 'persisted queue cleared');
+  eq(globalThis.__bg.state.queued, 0, 'queued is 0 after stop');
   dlState.hold = false;
   releaseHeld();
   await drain();
   console.log('   [stop dbg] stopBase:', stopBase, '/ captured:', captured.length, '/ completed:', globalThis.__pawchiveBg.getState().completed, '/ held:', JSON.stringify(dlState.held));
   const stStop = globalThis.__pawchiveBg.getState();
-  eq(captured.length, stopBase, '结束后无新增下载派发（排队任务已取消）');
-  eq(stStop.doneCount, 2, '在途 2 个自然完成');
+  eq(captured.length, stopBase, 'no new downloads dispatched after stop (queued tasks cancelled)');
+  eq(stStop.doneCount, 2, 'the 2 in-flight downloads finish naturally');
 
 
-  /* 逐帖状态：入队返回 postKey，全部结案后 pending 归零 */
+  /* Per-post status: enqueue returns postKey, pending drops to 0 when all jobs settle */
   clearDone();
   dlState.hold = true;
   dlState.held = [];
@@ -361,17 +361,17 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
     videos: [], media: [], attach: [], links: { drive: [], video: [], attach: [] }
   };
   const tracked = enqueuePost(trackPayload, { rename: true, root: '' });
-  eq(tracked.jobs, 3, '逐帖入队返回 jobs=3');
-  eq(typeof tracked.postKey, 'string', '逐帖入队返回 postKey');
+  eq(tracked.jobs, 3, 'per-post enqueue returns jobs=3');
+  eq(typeof tracked.postKey, 'string', 'per-post enqueue returns postKey');
   const ts0 = globalThis.__bg.postStats.get(tracked.postKey);
-  eq([ts0.total, ts0.pending, ts0.done], [3, 3, 0], '入队后该帖 pending=3');
+  eq([ts0.total, ts0.pending, ts0.done], [3, 3, 0], 'after enqueue the post has pending=3');
   dlState.hold = false;
   releaseHeld();
   await drain();
   const ts1 = globalThis.__bg.postStats.get(tracked.postKey);
-  eq([ts1.pending, ts1.done, ts1.failed], [0, 3, 0], '该帖全部完成后 pending=0');
+  eq([ts1.pending, ts1.done, ts1.failed], [0, 3, 0], 'after all files finish pending=0');
 
-  /* 13. 只下载图片 / 图片统一存到作者 ID 文件夹 */
+  /* 13. Images only / put all images in the author ID folder */
   const imgPayload = {
     kind: 'post', service: 'patreon', userId: '1', postId: '999',
     author: 'Kouki', title: 'Only images', date: '2026-03-01',
@@ -391,7 +391,7 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   eq(captured.map(c => c.filename), [
     'patreon-kouki/2026-03-01-999-1.jpeg',
     'patreon-kouki/2026-03-01-999-2.jpeg'
-  ], '只下载图片 + 同一文件夹：只入队图片，目录=作者 ID，文件名带日期-帖子ID 前缀');
+  ], 'images only + one folder: only images queued, folder=author ID, filenames get date-postId prefix');
 
   clearDone();
   captured.length = 0;
@@ -400,9 +400,9 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   eq(captured.map(c => c.filename), [
     'Kouki/2026-03-01-Only images/1.jpeg',
     'Kouki/2026-03-01-Only images/2.jpeg'
-  ], '只下载图片（不同一文件夹）：仍按帖子目录归档，且不生成 links.txt');
+  ], 'images only (no one-folder): still archived per post, no links.txt');
 
-  /* 13. 暂停即全停：暂停期间入队也不发起任何下载，暂停状态持久化 */
+  /* 13. Pause stops everything: enqueueing while paused sends no downloads; pause state is persisted */
   clearDone();
   captured.length = 0;
   dlState.fireState = null;
@@ -411,24 +411,24 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   const beforePause = captured.length;
   enqueuePost(smallPayload, { rename: false, root: '' });
   await sleepMsWrap(150);
-  eq(captured.length, beforePause, '暂停期间入队的帖子不会发起下载');
-  eq(globalThis.__pawchiveBg.getState().queued, 3, '任务留在队列里等继续');
+  eq(captured.length, beforePause, 'posts enqueued while paused do not start downloads');
+  eq(globalThis.__pawchiveBg.getState().queued, 3, 'tasks stay in the queue until resume');
   eq(memStorage.data.pawchivePaused && memStorage.data.pawchivePaused.paused, true,
-    '暂停状态写入 storage（SW 重启后不会自动续传）');
+    'pause state is written to storage (SW restart does not auto-resume)');
   globalThis.__pawchiveBg.resume();
   await drain();
-  eq(captured.length - beforePause, 3, '继续后按队列补齐');
-  eq(memStorage.data.pawchivePaused === undefined, true, '继续后清掉暂停状态');
+  eq(captured.length - beforePause, 3, 'queue drains after resume');
+  eq(memStorage.data.pawchivePaused === undefined, true, 'pause state removed after resume');
 
-  /* 14. 图片统一文件夹：自定义文件夹名 */
+  /* 14. Images in one folder: custom folder name */
   clearDone();
   captured.length = 0;
-  enqueuePost(imgPayload, { rename: true, imagesOnly: true, sameFolder: true, folderName: '我的图集', authorId: 'patreon-kouki' });
+  enqueuePost(imgPayload, { rename: true, imagesOnly: true, sameFolder: true, folderName: 'My Gallery', authorId: 'patreon-kouki' });
   await drain();
   eq(captured.map(c => c.filename), [
-    '我的图集/2026-03-01-999-1.jpeg',
-    '我的图集/2026-03-01-999-2.jpeg'
-  ], '自定义文件夹名生效（不再用作者 ID）');
+    'My Gallery/2026-03-01-999-1.jpeg',
+    'My Gallery/2026-03-01-999-2.jpeg'
+  ], 'custom folder name is used instead of author ID');
 
   clearDone();
   captured.length = 0;
@@ -437,15 +437,15 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   eq(captured.map(c => c.filename), [
     'a b c/2026-03-01-999-1.jpeg',
     'a b c/2026-03-01-999-2.jpeg'
-  ], '文件夹名里的非法字符被清理成空格（不会多出层级）');
+  ], 'invalid chars in folder name become spaces (no extra levels)');
 
   clearDone();
   captured.length = 0;
   enqueuePost(imgPayload, { rename: true, imagesOnly: true, sameFolder: true, folderName: '   ', authorId: 'patreon-kouki' });
   await drain();
-  eq(captured.map(c => c.filename)[0], 'patreon-kouki/2026-03-01-999-1.jpeg', '留空/全空格回退到作者 ID');
+  eq(captured.map(c => c.filename)[0], 'patreon-kouki/2026-03-01-999-1.jpeg', 'blank folder name falls back to author ID');
 
-  /* 14b. 同一文件夹不再依赖「只下载图片」：视频也落作者目录，links.txt 带帖子前缀防覆盖 */
+  /* 14b. One-folder mode no longer depends on images-only: videos also land in the author folder, links.txt gets a post prefix */
   clearDone();
   captured.length = 0;
   enqueuePost(imgPayload, { rename: true, imagesOnly: false, sameFolder: true, authorId: 'patreon-kouki' });
@@ -455,9 +455,9 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
     'patreon-kouki/2026-03-01-999-2.jpeg',
     'patreon-kouki/2026-03-01-999-3.mp4',
     'patreon-kouki/2026-03-01-999-links.txt'
-  ], '只勾「同一文件夹」（不勾只下载图片）：全部文件落作者目录，不建日期子目录，links.txt 加前缀');
+  ], 'one folder only (without images only): all files in author folder, no date subfolder, links.txt prefixed');
 
-  // 同一文件夹 + 命名模板同时存在（老版本遗留）：目录仍以「同一文件夹」为准
+  // One folder + naming templates left over from older versions: one-folder still wins
   clearDone();
   captured.length = 0;
   enqueuePost(imgPayload, {
@@ -468,20 +468,20 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   eq(captured.map(c => c.filename), [
     'patreon-kouki/2026-03-01-999-1.jpeg',
     'patreon-kouki/2026-03-01-999-2.jpeg'
-  ], '同一文件夹优先于文件夹模板：不再出现「作者/日期-标题」子目录');
+  ], 'one folder wins over folder template: no author/date-title subfolder');
 
-  /* 15. 自定义命名规则：文件夹模板 */
+  /* 15. Custom naming rules: folder templates */
   clearDone();
   captured.length = 0;
   enqueuePost(imgPayload, {
     rename: true, imagesOnly: true, naming: true,
-    folderTemplate: '{authorId}/{year}年{month}月/{date}-{title}', authorId: 'patreon-kouki'
+    folderTemplate: '{authorId}/{year}-{month}/{date}-{title}', authorId: 'patreon-kouki'
   });
   await drain();
   eq(captured.map(c => c.filename), [
-    'patreon-kouki/2026年03月/2026-03-01-Only images/1.jpeg',
-    'patreon-kouki/2026年03月/2026-03-01-Only images/2.jpeg'
-  ], '文件夹模板：多级目录 + 年月日/标题占位符');
+    'patreon-kouki/2026-03/2026-03-01-Only images/1.jpeg',
+    'patreon-kouki/2026-03/2026-03-01-Only images/2.jpeg'
+  ], 'folder template: multi-level folder + date/title placeholders');
 
   clearDone();
   captured.length = 0;
@@ -490,18 +490,18 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
     folderTemplate: '../{authorId}/..', authorId: 'patreon-kouki'
   });
   await drain();
-  eq(captured.map(c => c.filename)[0], 'patreon-kouki/1.jpeg', '文件夹模板不能越界（.. 段被丢弃）');
+  eq(captured.map(c => c.filename)[0], 'patreon-kouki/1.jpeg', 'folder template cannot escape (.. segments dropped)');
 
-  // 模板里没有按帖子区分的占位符 → 不同帖子自动加 [帖子ID]，防止混档
+  // Template lacks post-distinguishing placeholders -> append [postId] so posts do not mix
   const imgPayload2 = JSON.parse(JSON.stringify(imgPayload));
   imgPayload2.postId = '1000';
   clearDone();
   captured.length = 0;
   enqueuePost(imgPayload2, { rename: true, imagesOnly: true, naming: true, folderTemplate: '{authorId}', authorId: 'patreon-kouki' });
   await drain();
-  eq(captured.map(c => c.filename)[0], 'patreon-kouki [1000]/1.jpeg', '文件夹模板没有按帖区分的占位符：自动加 [帖子ID]');
+  eq(captured.map(c => c.filename)[0], 'patreon-kouki [1000]/1.jpeg', 'folder template without post placeholder gets [postId]');
 
-  /* 16. 自定义命名规则：文件名模板 */
+  /* 16. Custom naming rules: filename templates */
   clearDone();
   captured.length = 0;
   enqueuePost(imgPayload, {
@@ -512,13 +512,13 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   eq(captured.map(c => c.filename), [
     'Kouki/2026-03-01-Only images/2026-03-01_999_1.jpeg',
     'Kouki/2026-03-01-Only images/2026-03-01_999_2.jpeg'
-  ], '文件名模板：日期 + 帖子ID + 序号，扩展名自动补');
+  ], 'filename template: date + postId + index, extension appended');
 
   clearDone();
   captured.length = 0;
   enqueuePost(imgPayload, { rename: true, imagesOnly: true, naming: true, fileTemplate: '{index}.{ext}', authorId: 'patreon-kouki' });
   await drain();
-  eq(captured.map(c => c.filename)[0], 'Kouki/2026-03-01-Only images/1.jpeg', '模板里写了 {ext} 就不重复补扩展名');
+  eq(captured.map(c => c.filename)[0], 'Kouki/2026-03-01-Only images/1.jpeg', 'template with {ext} does not duplicate extension');
 
   clearDone();
   captured.length = 0;
@@ -527,7 +527,7 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   eq(captured.map(c => c.filename), [
     'Kouki/2026-03-01-Only images/Only images-1.jpeg',
     'Kouki/2026-03-01-Only images/Only images-2.jpeg'
-  ], '模板里没有 {index}：自动补 -序号，避免同帖图片互相覆盖');
+  ], 'template without {index}: -index appended automatically to avoid overwriting images');
 
   clearDone();
   captured.length = 0;
@@ -536,9 +536,9 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   eq(captured.map(c => c.filename), [
     'Kouki/2026-03-01-Only images/a1-1.jpeg',
     'Kouki/2026-03-01-Only images/a2-2.jpeg'
-  ], '文件名模板 {name}：用原始文件名（不含扩展名），并补序号防重名');
+  ], 'filename template {name}: original filename without extension, plus index to avoid collisions');
 
-  /* 17. 关闭命名规则时模板一律不生效 */
+  /* 17. Templates are ignored when naming rules are off */
   clearDone();
   captured.length = 0;
   enqueuePost(imgPayload, {
@@ -549,7 +549,56 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   eq(captured.map(c => c.filename), [
     'Kouki/2026-03-01-Only images/1.jpeg',
     'Kouki/2026-03-01-Only images/2.jpeg'
-  ], '未勾选命名规则：模板被忽略，按默认规则命名');
+  ], 'naming rules unchecked: templates ignored, default naming used');
+
+  /* 18. v1.9 incremental: a fully downloaded post is recorded per author */
+  clearDone();
+  const dlBefore = globalThis.__pawchiveBg.getState().downloadedPosts;
+  const incPayload = {
+    kind: 'post', pageUrl: 'https://pawchive.pw/patreon/user/1/post/900001?utm=1',
+    postId: '900001', service: 'patreon', author: 'Incremental Author', title: 'Incremental Post', date: '2026-04-01',
+    images: [
+      { url: 'https://inc.test/1.jpg', filename: '1.jpg', ext: 'jpg' },
+      { url: 'https://inc.test/2.jpg', filename: '2.jpg', ext: 'jpg' }
+    ],
+    videos: [], media: [], attach: [], links: { drive: [], video: [], attach: [] }
+  };
+  const incRes = enqueuePost(incPayload, { rename: true, imagesOnly: true, authorId: 'patreon-inc-author' });
+  await drain();
+  eq(incRes.jobs, 2, 'incremental test post queues 2 images');
+  eq(globalThis.__pawchiveBg.getState().downloadedPosts, dlBefore + 1, 'completed post recorded in downloadedPosts');
+  await new Promise((r) => setTimeout(r, 900));
+  const rec = (memStorage.data.pawchiveDonePosts || {})['patreon-inc-author'] || {};
+  const hit = rec['https://pawchive.pw/patreon/user/1/post/900001'];
+  eq(!!hit && hit.postId === '900001' && hit.full === false, true, 'done post persisted per author with normalized URL and images-only flag');
+
+  /* 19. v1.9 failed items: list with reason + retry failed re-queues and completes */
+  clearDone();
+  captured.length = 0;
+  dlState.zeroBytes = true;
+  fetchState.mode = '404';
+  const failPayload = {
+    kind: 'post', pageUrl: 'https://pawchive.pw/patreon/user/2/post/900002',
+    postId: '900002', service: 'patreon', author: 'Retry Author', title: 'Retry Post', date: '2026-04-02',
+    images: [{ url: 'https://retry.test/1.jpg', filename: '1.jpg', ext: 'jpg' }],
+    videos: [], media: [], attach: [], links: { drive: [], video: [], attach: [] }
+  };
+  enqueuePost(failPayload, { rename: true, imagesOnly: true, authorId: 'patreon-retry-author' });
+  await drain();
+  const stFail = globalThis.__pawchiveBg.getState();
+  eq(stFail.failedCount, 1, 'failed job is exposed via failedCount');
+  eq(stFail.failedJobs.length, 1, 'failedJobs exposes the failed item');
+  eq(/1\.jpg$/.test(stFail.failedJobs[0].filename), true, 'failed item carries the target filename');
+  eq(String(stFail.failedJobs[0].error || '').length > 0, true, 'failed item carries the error reason');
+  dlState.zeroBytes = false;
+  fetchState.mode = 'ok';
+  const doneBeforeRetry = globalThis.__pawchiveBg.getState().doneCount;
+  const retryRes = globalThis.__pawchiveBg.retryFailed();
+  eq(retryRes.retried, 1, 'retryFailed re-queues the failed job');
+  await drain();
+  const stAfterRetry = globalThis.__pawchiveBg.getState();
+  eq(stAfterRetry.doneCount, doneBeforeRetry + 1, 'retried job completes');
+  eq(stAfterRetry.failedCount, 0, 'failed list clears after retry');
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exitCode = fail ? 1 : 0;

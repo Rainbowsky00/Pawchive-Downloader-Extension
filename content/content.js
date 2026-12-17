@@ -1,17 +1,17 @@
 /**
  * Pawchive Downloader - content script
- * 负责：解析当前帖子页（作者/标题/日期/原图/视频/正文链接），以及批量爬取作者页的全部帖子。
- * 只收集 a.fileThumb 的 href（原图），跳过 lazy 加载的 img 缩略图（img.pawchive.pw/thumbnail）。
+  * Responsibilities: parse the current post page (author/title/date/original files/videos/body links) and crawl all posts of an author page.
+  * Only collects hrefs of a.fileThumb (original files), skipping lazy-loaded img thumbnails (img.pawchive.pw/thumbnail).
  */
 (() => {
   'use strict';
 
-  /* ---------------- 基础工具 ---------------- */
+  /* ---------------- Basic helpers ---------------- */
 
   const VIDEO_EXT_RE = /\.(mp4|m4v|webm|mov|mkv|avi|wmv|flv|mpg|mpeg|mpe|ts|3gp|ogv|m2ts|vob)$/i;
   const IMG_EXT_RE = /\.(jpe?g|png|gif|webp|bmp|ico|tiff?|apng|jfif|avif|heic|heif|svg)$/i;
 
-  // 常见附件扩展名（Downloads 区 / 正文里出现的非图片视频文件）
+  // Common attachment extensions (non-image/video files in the Downloads area or body)
   const FILE_EXT = [
     'zip', 'rar', '7z', 'tar', 'gz', 'bz2', 'xz', 'tgz', 'zst',
     'pdf', 'psd', 'psb', 'psdt', 'ai', 'eps', 'abr', 'pat', 'tpl',
@@ -22,7 +22,7 @@
     'exe', 'msi', 'dmg', 'iso', 'wav', 'mp3', 'flac', 'm4a', 'ogg', 'opus', 'aac', 'aiff'
   ];
 
-  // 明确的网盘 / 文件中转站关键词（匹配 host + path）
+  // Explicit cloud drive / file transfer keywords (matched against host + path)
   const DRIVE_STRONG = [
     'dropbox', 'googledrive', 'drive.google', 'docs.google', 'mega.nz', 'mega.io',
     'terabox', '1drv', 'onedrive', 'sharepoint', 'pikpak', 'synology', 'quickconnect',
@@ -32,9 +32,9 @@
     'erome', 'catbox', 'litterbox', 'hitfile', 'nitroflare', 'rapidgator', 'turbobit',
     'fembed', 'streamtape', 'dood.', 'apkadmin', 'modsbase'
   ];
-  // 泛化关键词：只要 host 里带这些词就"可能是网盘"（按需求宽松收录）
+  // Generic keywords: a host containing any of these may be a cloud drive (lenient by design)
   const DRIVE_GENERIC = ['drive', 'pan.', 'disk', 'cloud', 'storage', 'nas', 'mega', 'sync', 'transfer', 'upload', 'file.'];
-  // 泛化匹配时排除的常见社交/非网站 host
+  // Common social / non-site hosts excluded from generic matching
   const SOCIAL_EXCLUDE = [
     'google.com', 'youtube', 'youtu.be', 'twitter.com', 'x.com', 't.me', 'telegram',
     'discord', 'reddit', 'patreon', 'fanbox', 'pixiv', 'fantia', 'github', 'gitlab',
@@ -48,12 +48,12 @@
     try { return new URL(href, base).href; } catch (e) { return ''; }
   }
 
-  /* 文件名 / 扩展名解析
-   * 站点数据面的链接有三种形态：
-   *   t2.pawchive.pw/f/<hash>/<原名>.jpg?e=..&s=..（临时签名，带扩展名）
-   *   n2.pawchive.pw/data/<..>/<hash>.zip?f=<原名>.zip（永久，路径带扩展名）
-   *   t1.pawchive.pw/d/<hash>/793461984.mp4?e=..&s=..（短时直链）
-   * 也有路径完全不带扩展名、真名只在 ?f= 里的情况，所以统一走 effectiveName()。
+  /* Filename / extension parsing
+    * Site data-plane links come in three shapes:
+    *   t2.pawchive.pw/f/<hash>/<name>.jpg?e=..&s=.. (temporary signed URL, with extension)
+    *   n2.pawchive.pw/data/<..>/<hash>.zip?f=<name>.zip (permanent, path includes extension)
+    *   t1.pawchive.pw/d/<hash>/793461984.mp4?e=..&s=.. (short-lived direct link)
+    * Paths may also have no extension at all, with the real name only in ?f=, so everything goes through effectiveName().
    */
 
   function nameFromQuery(u) {
@@ -79,13 +79,13 @@
     return String(h || '').replace(/\s+/g, ' ').replace(/^\s*download\s+/i, '').trim();
   }
 
-  // 链接文字常是整段正文，只有“像文件名”的提示才采信
+  // Link text is often the whole body; only trust hints that look like a filename
   function looksLikeFilename(s) {
     const t = cleanHint(s);
     return !!t && t.length <= 180 && !!fileExtOf(t) && !/[\r\n\t]/.test(t) && t.split(' ').length <= 6;
   }
 
-  // 权威文件名：download 属性 / 链接文字 > ?f= 参数 > 路径末段
+  // Authoritative filename: download attribute / link text > ?f= parameter > last path segment
   function effectiveName(u, hint) {
     if (looksLikeFilename(hint)) return cleanHint(hint);
     const q = nameFromQuery(u);
@@ -95,7 +95,7 @@
     return cleanHint(hint);
   }
 
-  // 扩展名判断用 ?f= 优先：/data/ 链接的路径可能没有扩展名
+  // Extension detection prefers ?f=: /data/ links may have no extension in the path
   function extProbe(u) {
     return nameFromQuery(u) || pathName(u);
   }
@@ -121,7 +121,7 @@
     return host === 'pawchive.pw' || /\.pawchive\.pw$/i.test(host);
   }
 
-  // 站点数据面：n*/data 永久文件、t*/f 临时签名文件、t*/d 短时直链
+  // Site data plane: n*/data permanent files, t*/f signed files, t*/d short-lived direct links
   function isDataUrl(u) {
     try {
       const url = new URL(u);
@@ -141,9 +141,9 @@
       host = url.hostname.toLowerCase();
       path = (url.pathname + url.search).toLowerCase();
     } catch (e) { return null; }
-    // 视频直链（含站内数据面）先分流
+    // Direct video links (including the site data plane) are classified first
     if (isVideoUrl(u)) return 'video';
-    // 站内数据面的其它文件 = 附件（图片稍后按扩展名归类）
+    // Other files on the site data plane = attachments (images are classified later by extension)
     if (isDataUrl(u)) return 'file';
     if (isSiteHost(host)) return null;
     const hay = host + path;
@@ -153,13 +153,13 @@
     return null;
   }
 
-  /* ---------------- 帖子解析 ---------------- */
+  /* ---------------- Post parsing ---------------- */
 
   function pickTitle(section) {
     const h1 = section.querySelector('.post__title');
     if (!h1) return '';
     const spans = Array.from(h1.querySelectorAll('span')).map((s) => s.textContent.trim()).filter(Boolean);
-    // 跳过 "(Patreon)" 这类平台后缀
+    // Skip platform suffix spans such as "(Patreon)"
     const real = spans.find((t) => !/^\(.+\)$/.test(t));
     return real || h1.textContent.trim() || '';
   }
@@ -170,7 +170,7 @@
     return m ? `${m[1]}-${m[2]}-${m[3]}` : '';
   }
 
-  // 从一段富文本容器里抽取链接（<a href> + 文本中的裸链接），分类
+  // Extract links from a rich-text container (<a href> + bare links in text) and classify them
   function extractLinks(container, pageUrl) {
     const out = { drive: [], video: [], attach: [] };
     if (!container) return out;
@@ -185,7 +185,7 @@
       else if (kind === 'video') out.video.push({ url: u, filename: name });
       else if (kind === 'file') out.attach.push({ url: u, filename: name });
       else if (kind === null && (isFileExt(name) || isFileExt(pathName(u)))) {
-        // 站外附件直链（压缩包 / 文档 / 工程文件等）
+        // External direct attachment links (archives / documents / project files, etc.)
         out.attach.push({ url: u, filename: name });
       }
     };
@@ -193,12 +193,12 @@
       absUrl(a.getAttribute('href'), pageUrl),
       a.getAttribute('download') || a.textContent
     ));
-    // 文本里的裸链接
+    // Bare links in the text
     const text = container.textContent || '';
     const re = /https?:\/\/[^\s<>"'（）【】]+/gi;
     let m;
     while ((m = re.exec(text)) !== null) push(m[0]);
-    // 内嵌 <video>
+    // Inline <video>
     container.querySelectorAll('video').forEach((v) => {
       const src = v.currentSrc || v.src || (v.querySelector('source') && v.querySelector('source').src);
       if (src && /^https?:/i.test(src) && !seen.has(src)) {
@@ -222,25 +222,25 @@
       || ((section.querySelector('.post__published') || {}).textContent || '');
     const date = normalizeDate(published);
 
-    // 下载清单的组装顺序：
-    //   ① Downloads 区（.post__attachments）——站点给出的权威下载链接，先登记以便去重时优先保留永久链接
-    //   ② Files 区（a.fileThumb 的 href 即原文件）
-    //   ③ 正文内嵌原图
-    //   ④ 正文里的附件/云盘/视频链接
-    //   ⑤ 附件并入末尾（图片视频编号在前，更符合直觉）
+    // Download list assembly order:
+    //   1. Downloads area (.post__attachments): authoritative site links, registered first so dedupe prefers permanent URLs
+    //   2. Files area (href of a.fileThumb is the original file)
+    //   3. Inline original images in the body
+    //   4. Attachment / cloud drive / video links in the body
+    //   5. Attachments merged at the end (numbered images/videos first, which feels more natural)
     const images = [];
     const videos = [];
-    const media = [];          // 按页面顺序的媒体（图片+视频+附件混排），重命名时统一编号
+    const media = [];          // Media in page order (images+videos+attachments mixed), numbered uniformly when renaming
     const attach = [];
-    const byKey = new Map();   // 文件名 -> entry：去重 + 永久链接优先
+    const byKey = new Map();   // filename -> entry: dedupe and prefer permanent URLs
 
     const nameKey = (url, name) => {
       const n = String(name || '').toLowerCase().replace(/\s+/g, ' ').trim();
       return n.length > 2 ? 'n:' + n : 'u:' + url;
     };
 
-    // 同一个文件可能同时出现在 Downloads 区（/data/ 永久）和 Files 区（/f/ 临时签名）。
-    // 去重时保留永久链接，签名过期后队列恢复也不会丢文件。
+    // The same file may appear in both the Downloads area (/data/ permanent) and Files area (/f/ temporary signed).
+    // Dedupe keeps the permanent URL so a restored queue does not lose files after signatures expire.
     const upgradeUrl = (entry, url) => {
       if (!entry || !url || entry.url === url) return;
       if (!isPermanentUrl(entry.url) && isPermanentUrl(url)) entry.url = url;
@@ -253,7 +253,7 @@
       return 'file';
     };
 
-    // 登记一个文件：按文件名去重，按类型分流
+    // Register a file: dedupe by filename and route by kind
     function addFile(url, hintName, extra) {
       if (!url || !/^https?:\/\//i.test(url)) return null;
       const name = effectiveName(url, hintName) || pathName(url);
@@ -276,8 +276,8 @@
       return entry;
     }
 
-    // ① Downloads 区：.post__attachments 里的 a.post__attachment-link
-    //    压缩包可能带解压密码（li[data-archive-password] 或页面注入的 .archive-lock__password）
+    // 1. Downloads area: a.post__attachment-link inside .post__attachments
+    //    Archives may carry an extraction password (li[data-archive-password] or injected .archive-lock__password)
     const pendingAttach = [];
     const seenAtt = new Set();
     section.querySelectorAll('.post__attachments a[href], .post__attachment a[href]').forEach((a) => {
@@ -297,31 +297,31 @@
       pendingAttach.push({ url, name, password });
     });
 
-    // ② Files 区：a.fileThumb 的 href 即原图/视频原文件（部分服务可能没有 .post__files 容器，兜底全局找）
+    // 2. Files area: href of a.fileThumb is the original image/video (some services lack .post__files; fall back to global lookup)
     let fileScope = section.querySelectorAll('.post__files a.fileThumb');
     if (!fileScope.length) fileScope = section.querySelectorAll('a.fileThumb');
     fileScope.forEach((a) => {
       addFile(absUrl(a.getAttribute('href'), pageUrl), a.getAttribute('download'), null);
     });
 
-    // ③ 正文里的内嵌原图（排除 img.pawchive.pw 缩略图与站点静态资源）
+    // 3. Inline original images in the body (skip img.pawchive.pw thumbnails and site static assets)
     section.querySelectorAll('.post__content img').forEach((img) => {
       const src = img.getAttribute('data-src') || img.getAttribute('src') || '';
       if (!/^https?:\/\//i.test(src)) return;
       let host = '';
       try { host = new URL(src).hostname.toLowerCase(); } catch (e) { return; }
       if (isSiteHost(host) && (!isDataUrl(src) || host.startsWith('img.'))) return;
-      // 外层 <a> 指向原图时以它为准
+      // Prefer the wrapping <a> when it points to the original image
       const link = img.closest('a[href]');
       const href = link ? absUrl(link.getAttribute('href'), pageUrl) : '';
       const target = (href && (isDataUrl(href) || isImageUrl(href) || isVideoUrl(href))) ? href : src;
       addFile(target, img.getAttribute('alt'), null);
     });
 
-    // ④ 正文里的链接：云盘 / 视频直链 / 附件
+    // 4. Links in the body: cloud drives / direct video links / attachments
     const links = extractLinks(section.querySelector('.post__content'), pageUrl);
 
-    // ⑤ 附件并入末尾：Downloads 区优先，其次正文里的站外附件链接
+    // 5. Attachments merged at the end: Downloads area first, then external attachment links in the body
     pendingAttach.forEach((it) => addFile(it.url, it.name, { password: it.password }));
     links.attach.forEach((it) => addFile(it.url, it.filename, null));
 
@@ -342,26 +342,26 @@
     };
   }
 
-  /* ---------------- 列表页扫描（作者页 / posts 页） ---------------- */
+  /* ---------------- List page scanning (author page / posts page) ---------------- */
 
-  // 日期是否落在 [from, to] 闭区间内；from/to 为空表示该侧不限制。
-  // YYYY-MM-DD 字符串可直接做字典序比较。
+  // Whether the date falls inside the closed range [from, to]; empty from/to means unbounded on that side.
+  // YYYY-MM-DD strings compare directly lexicographically.
   function inDateRange(date, from, to) {
     if (!from && !to) return true;
-    if (!date) return false;          // 设了范围但帖子无日期 → 视为不在范围内
+    if (!date) return false;          // A range is set but the post has no date -> treat as out of range
     if (from && date < from) return false;
     if (to && date > to) return false;
     return true;
   }
 
-  // 列表阶段按日期过滤帖子卡片（省去抓取范围外帖子的请求）。
-  // earlyStop：整页卡片都有日期且全部早于起始日 → 站点是最新在前翻页，可以提前停止。
+  // Filter post cards by date during listing (avoids fetching out-of-range posts).
+  // earlyStop: every card on the page has a date and all are older than the start date -> site pages newest-first, stop early.
   function filterCardsByDate(cards, from, to) {
     const kept = [];
     let dated = 0;
     let older = 0;
     for (const c of cards) {
-      if (!c.date) { kept.push(c); continue; }   // 无日期的保留，帖子阶段再核对
+      if (!c.date) { kept.push(c); continue; }   // Keep undated cards; verify again on the post page
       dated++;
       if (inDateRange(c.date, from, to)) kept.push(c);
       else if (from && c.date < from) older++;
@@ -371,9 +371,9 @@
   }
 
 
-  // 作者标识：渠道-作者ID（如 fanbox-creator）
-  // htmx 换页时 <head> 的 meta 可能仍是上一页的值，所以渠道优先取当前 URL，
-  // 作者优先取当前可见的用户头部，meta 只作兜底。
+  // Author identifier: service-authorId (e.g. fanbox-creator)
+  // With htmx navigation the <head> meta may still hold the previous page value, so prefer the current URL for service
+  // and the visible user header for the author; meta is only a fallback.
   function makeAuthorId(doc, pageUrl) {
     const meta = (name) => {
       const el = doc.querySelector(`meta[name="${name}"]`);
@@ -414,7 +414,7 @@
     }).filter((c) => c.url);
 
     if (cards.length) {
-      // 分页：.paginator 里 ?o=N 的最大偏移
+      // Pagination: maximum ?o=N offset found in .paginator
       let maxOffset = 0;
       document.querySelectorAll('.paginator a[href*="o="]').forEach((a) => {
         try {
@@ -434,12 +434,11 @@
     return { kind: 'other', url: location.href };
   }
 
-  /* ---------------- 页面内勾选（选择模式） ----------------
-   * 帖子卡片左上角出现勾选框，右下角浮动工具条负责全选/清空/开始/停止。
-   * 勾选结果按“作者”存在 sessionStorage 里，htmx 换页或整页刷新都不会丢。
+  /* ---------------- In-page selection (selection mode) ----------------
+    * A checkbox appears on the top-left of each post card; the floating bar at bottom-right handles select all/clear/start/stop.
+    * Selections are stored per author in sessionStorage, so they survive htmx navigation and full reloads.
    */
 
-  const T = (zh, en) => (globalThis.PawLang ? PawLang.pick(zh, en) : en);
 
   const SEL_STORE_KEY = 'pwdlSelection';
   const SEL_MODE_KEY = 'pwdlSelecting';
@@ -455,7 +454,7 @@
     decorated: false
   };
 
-  let progressSink = null;   // 页内工具条的进度出口（弹窗关闭后也能看到进度）
+  let progressSink = null;   // Progress outlet for the in-page bar (visible even after the popup closes)
 
   function authorKey() {
     try { return makeAuthorId(document, location.href); } catch (e) { return location.pathname; }
@@ -512,7 +511,7 @@
     const cb = card.querySelector('.pwdl-box input');
     if (cb) cb.checked = !!on;
     const txt = card.querySelector('.pwdl-box .pwdl-txt');
-    if (txt) txt.textContent = on ? T('已选', 'Selected') : T('选择', 'Select');
+    if (txt) txt.textContent = on ? 'Selected' : 'Select';
   }
 
   function toggleUrl(url, on) {
@@ -531,7 +530,7 @@
     const box = document.createElement('span');
     box.className = 'pwdl-box';
     box.setAttribute('role', 'button');
-    box.title = T('勾选后加入下载队列', 'Tick to add this post');
+    box.title = 'Tick to add this post';
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.tabIndex = -1;
@@ -544,7 +543,7 @@
       guard(e);
       toggleUrl(url, !sel.urls.has(url));
     });
-    // 放在卡片最前面，与 <a> 同级（不在链接内部，避免误跳转）
+    // Put it at the start of the card next to the <a> (outside the link to avoid accidental navigation)
     card.insertBefore(box, card.firstChild);
     setCardState(card, sel.urls.has(url));
   }
@@ -598,21 +597,21 @@
 
   function formatBarLine(msg) {
     switch (msg.phase) {
-      case 'list': return T(`[列表] 第 ${msg.page}/${msg.pages} 页`, `[list] page ${msg.page}/${msg.pages}`);
-      case 'listExtend': return T('[列表] 追加下一页', '[list] extending');
-      case 'listError': return T(`[列表] 抓取失败：${msg.url}`, `[list] failed: ${msg.url}`);
-      case 'listed': return T(`[列表] 已加载 ${msg.count} 个帖子`, `[list] ${msg.count} posts loaded`);
-      case 'post': return T(`[帖子] ${msg.index}/${msg.total}`, `[post] ${msg.index}/${msg.total}`);
-      case 'postQueued': return T(`[帖子] ${msg.index}/${msg.total}：入队 ${msg.jobs} 个文件`, `[post] ${msg.index}/${msg.total}: ${msg.jobs} files queued`);
-      case 'postWait': return T(`[下载] 第 ${msg.index}/${msg.total} 帖：剩余 ${msg.pending} 个`, `[download] ${msg.index}/${msg.total}: ${msg.pending} left`);
-      case 'skip': return T(`[跳过] ${msg.url}`, `[skip] ${msg.url}`);
-      case 'postError': return T(`[失败] ${msg.url}（${msg.message}）`, `[failed] ${msg.url} (${msg.message})`);
-      case 'retry': return T(`[重试] ${msg.url}`, `[retry] ${msg.url}`);
+      case 'list': return `[list] page ${msg.page}/${msg.pages}`;
+      case 'listExtend': return '[list] extending';
+      case 'listError': return `[list] failed: ${msg.url}`;
+      case 'listed': return `[list] ${msg.count} posts loaded`;
+      case 'post': return `[post] ${msg.index}/${msg.total}`;
+      case 'postQueued': return `[post] ${msg.index}/${msg.total}: ${msg.jobs} files queued`;
+      case 'postWait': return `[download] ${msg.index}/${msg.total}: ${msg.pending} left`;
+      case 'skip': return msg.already ? `[skip] already downloaded: ${msg.url}` : `[skip] ${msg.url}`;
+      case 'postError': return `[failed] ${msg.url} (${msg.message})`;
+      case 'retry': return `[retry] ${msg.url}`;
       case 'done': {
-        let s = T(`[完成] 成功 ${msg.posts} 帖`, `[done] ${msg.posts} posts`);
-        if (msg.failed) s += T(`，失败 ${msg.failed}`, `, ${msg.failed} failed`);
-        if (msg.skipped) s += T(`，跳过 ${msg.skipped}`, `, ${msg.skipped} skipped`);
-        if (msg.cancelled) s += T('（已停止）', ' (stopped)');
+        let s = `[done] ${msg.posts} posts`;
+        if (msg.failed) s += `, ${msg.failed} failed`;
+        if (msg.skipped) s += `, ${msg.skipped} skipped`;
+        if (msg.cancelled) s += ' (stopped)';
         return s;
       }
       default: return '';
@@ -637,10 +636,10 @@
     const num = sel.bar.querySelector('[data-pwdl-count]');
     if (num) num.textContent = String(count);
     const sub = sel.bar.querySelector('[data-pwdl-sub]');
-    if (sub) sub.textContent = T(` / 本页 ${cardEls().length}`, ` / ${cardEls().length} on page`);
+    if (sub) sub.textContent = ` / ${cardEls().length} on page`;
     const start = sel.bar.querySelector('[data-act="start"]');
     if (start) {
-      start.textContent = count ? T(`开始下载 (${count})`, `Start (${count})`) : T('开始下载', 'Start');
+      start.textContent = count ? `Start (${count})` : 'Start';
       start.disabled = !count || sel.busy;
     }
   }
@@ -651,23 +650,23 @@
     bar.className = 'pwdl-bar';
     bar.innerHTML = [
       '<div class="pwdl-hd">',
-      `<span>${T('选择要下载的帖子', 'Select posts')}</span>`,
-      `<button class="pwdl-x" type="button" data-act="exit" title="${T('退出勾选模式', 'Exit selection mode')}">✕</button>`,
+      `<span>${'Select posts'}</span>`,
+      `<button class="pwdl-x" type="button" data-act="exit" title="${'Exit selection mode'}">✕</button>`,
       '</div>',
       '<div class="pwdl-bd">',
-      `<div class="pwdl-count"><b data-pwdl-count>0</b> ${T('帖已选', 'selected')}<span class="pwdl-sub" data-pwdl-sub></span></div>`,
+      `<div class="pwdl-count"><b data-pwdl-count>0</b> ${'selected'}<span class="pwdl-sub" data-pwdl-sub></span></div>`,
       '<div class="pwdl-row">',
-      `<button class="pwdl-btn" type="button" data-act="page">${T('全选本页', 'This page')}</button>`,
-      `<button class="pwdl-btn" type="button" data-act="all">${T('全选所有分页', 'All pages')}</button>`,
-      `<button class="pwdl-btn" type="button" data-act="none">${T('清空', 'Clear')}</button>`,
+      `<button class="pwdl-btn" type="button" data-act="page">${'This page'}</button>`,
+      `<button class="pwdl-btn" type="button" data-act="all">${'All pages'}</button>`,
+      `<button class="pwdl-btn" type="button" data-act="none">${'Clear'}</button>`,
       '</div>',
       '<div class="pwdl-row">',
-      `<button class="pwdl-btn primary" type="button" data-act="start">${T('开始下载', 'Start')}</button>`,
-      `<button class="pwdl-btn" type="button" data-act="stop" style="display:none">${T('停止', 'Stop')}</button>`,
+      `<button class="pwdl-btn primary" type="button" data-act="start">${'Start'}</button>`,
+      `<button class="pwdl-btn" type="button" data-act="stop" style="display:none">${'Stop'}</button>`,
       '</div>',
       '<div class="pwdl-log"></div>',
       '</div>',
-      `<div class="pwdl-ft">${T('勾选卡片左上角的框，或用上面的按钮批量选择；选好后点「开始下载」。', 'Tick the box on each card or use the buttons above, then click Start.')}</div>`
+      `<div class="pwdl-ft">${'Tick the box on each card or use the buttons above, then click Start.'}</div>`
     ].join('');
     bar.addEventListener('click', (e) => {
       const btn = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
@@ -676,7 +675,7 @@
       if (act === 'exit') exitSelection();
       else if (act === 'page') selectVisible();
       else if (act === 'all') selectAllPages();
-      else if (act === 'none') { sel.urls.clear(); saveSelection(); syncCards(); barLog(T('已清空勾选', 'Selection cleared')); }
+      else if (act === 'none') { sel.urls.clear(); saveSelection(); syncCards(); barLog('Selection cleared'); }
       else if (act === 'start') startFromBar();
       else if (act === 'stop') stopFromBar();
     });
@@ -706,21 +705,21 @@
     });
     saveSelection();
     syncCards();
-    barLog(T(`本页新增 ${added} 帖`, `${added} posts added` ) + (skipped ? T(`，${skipped} 帖不在时间范围`, `, ${skipped} outside date range`) : ''));
+    barLog(`${added} posts added` + (skipped ? `, ${skipped} outside date range` : ''));
   }
 
   async function selectAllPages() {
-    if (crawling || listing) { barLog(T('已有任务在进行中，请稍后再试', 'A task is running, try again later')); return; }
+    if (crawling || listing) { barLog('A task is running, try again later'); return; }
     const o = await savedOptions();
     const from = o.dateFrom || '';
     const to = o.dateTo || '';
     const btn = sel.bar && sel.bar.querySelector('[data-act="all"]');
     if (btn) btn.disabled = true;
-    barLog(T('正在收集所有分页的帖子…', 'Collecting posts from all pages…'));
+    barLog('Collecting posts from all pages…');
     try {
       const res = await listPosts({ scope: 'all', delay: Number.isFinite(o.delay) ? o.delay : 800, maxOffset: pageMaxOffset(), dateFrom: from, dateTo: to });
       if (!res || !res.ok) {
-        barLog(T('收集失败：', 'Failed: ') + ((res && res.message) || ''));
+        barLog('Failed: ' + ((res && res.message) || ''));
         return;
       }
       let added = 0;
@@ -731,10 +730,10 @@
       });
       saveSelection();
       syncCards();
-      barLog(T(`已选 ${sel.urls.size} 帖（本次新增 ${added}）`, `${sel.urls.size} selected (${added} new)`)
-        + (skipped ? T(`，${skipped} 帖不在时间范围`, `, ${skipped} outside date range`) : ''));
+      barLog(`${sel.urls.size} selected (${added} new)`
+        + (skipped ? `, ${skipped} outside date range` : ''));
     } catch (e) {
-      barLog(T('收集失败：', 'Failed: ') + ((e && e.message) || e));
+      barLog('Failed: ' + ((e && e.message) || e));
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -747,19 +746,21 @@
     const o = await savedOptions();
     sel.busy = true;
     updateBar();
-    barLog(T(`开始下载 ${urls.length} 个帖子…`, `Starting ${urls.length} posts…`));
+    barLog(`Starting ${urls.length} posts…`);
     try {
       const res = await crawl({
         urls,
         scope: 'selected',
         delay: Number.isFinite(o.delay) ? o.delay : 800,
         limit: 0,
+        skipDone: o.skipDone !== false,
         options: {
           rename: o.rename !== false,
+          skipDone: o.skipDone !== false,
           imagesOnly: !!o.imagesOnly,
           sameFolder: !!o.sameFolder,
-          folderName: o.folderName || '',   // 自定义文件夹名，留空后台回退作者 ID
-          naming: !!o.naming,               // 自定义命名规则（文件夹 / 文件名模板）
+          folderName: o.folderName || '',   // Custom folder name; empty falls back to the author ID in the background
+          naming: !!o.naming,               // Custom naming rules (folder / filename templates)
           folderTemplate: o.folderTemplate || '',
           fileTemplate: o.fileTemplate || ''
         }
@@ -767,7 +768,7 @@
       if (!res || !res.started) {
         sel.busy = false;
         updateBar();
-        barLog((res && res.message) || T('启动失败', 'Failed to start'));
+        barLog((res && res.message) || 'Failed to start');
         return;
       }
       if (sel.bar) {
@@ -786,9 +787,9 @@
     sel.busy = false;
     const stop = sel.bar && sel.bar.querySelector('[data-act="stop"]');
     if (stop) stop.style.display = 'none';
-    sendRuntime({ type: 'pawchiveStopQueue' });   // 同时通知后台：清空队列 + 中断在途下载
+    sendRuntime({ type: 'pawchiveStopQueue' });   // Also clear the queue and cancel in-flight downloads in the background
     updateBar();
-    barLog(T('已停止：队列已清空，在途下载全部取消', 'Stopped: queue cleared, in-flight downloads cancelled'));
+    barLog('Stopped: queue cleared, in-flight downloads cancelled');
   }
 
   function enterSelection() {
@@ -817,7 +818,7 @@
   }
 
 
-  /* ---------------- 批量爬取 ---------------- */
+  /* ---------------- Batch crawling ---------------- */
 
   let crawling = false;
   let cancelRequested = false;
@@ -830,7 +831,7 @@
     return res.text();
   }
 
-  // 网络抖动 / 限流时重试（列表页与帖子页共用）
+  // Retry on network hiccups / rate limits (shared by list pages and post pages)
   async function fetchTextRetry(url, tries = 3) {
     for (let k = 1; ; k++) {
       try {
@@ -846,11 +847,11 @@
   function sendRuntime(msg) {
     try {
       const p = chrome.runtime.sendMessage(msg);
-      if (p && p.catch) p.catch(() => { /* popup 未打开时忽略 */ });
+      if (p && p.catch) p.catch(() => { /* ignore when the popup is closed */ });
     } catch (e) { /* ignore */ }
   }
 
-  // 进度同时给弹窗/监控小窗和页内工具条
+  // Progress goes to both the popup/monitor window and the in-page bar
   function emitProgress(msg) {
     if (progressSink) {
       try { progressSink(msg); } catch (e) { /* ignore */ }
@@ -858,7 +859,7 @@
     sendRuntime(msg);
   }
 
-  // 给后台发消息并等待响应（用于逐帖下载状态）
+  // Send a message to the background and wait for the response (used for per-post download status)
   function sendRuntimeAsync(msg) {
     return new Promise((resolve) => {
       try {
@@ -880,7 +881,7 @@
   let listing = false;
   let postsCache = { key: '', posts: [] };
 
-  // 收集列表页里的帖子（只抓列表页，不抓帖子详情）
+  // Collect posts from list pages (list pages only, never post details)
   async function collectList(opts) {
     const base = new URL(location.href);
     base.hash = '';
@@ -919,7 +920,7 @@
             attachments: ((((footer && footer.textContent) || '').match(/(\d+)\s*attachments?/i) || [])[1]) || ''
           });
         });
-        // 日期提前停止：整页卡片都早于起始日期 → 站点按最新在前排序，后面的分页只会更早
+        // Date early stop: every card on the page is older than the start date -> site is newest-first, later pages are older
         if (opts.dateFrom && cards.length) {
           const dated = cards.filter((c) => c.date);
           if (dated.length && dated.every((c) => c.date < opts.dateFrom)) {
@@ -931,7 +932,7 @@
         for (const c of cards) {
           if (!seen.has(c.url)) { seen.add(c.url); found.push(c); addedNew++; }
         }
-        // 计划分页用尽但最后一页仍有新帖子 → 追加下一页
+        // Planned pages exhausted but the last page still had new posts -> append the next page
         if (i === offsets.length - 1 && opts.scope === 'all' && cards.length > 0 && addedNew > 0
             && !cancelRequested && extraPages < 200) {
           offsets.push(offsets[i] + 50);
@@ -946,7 +947,7 @@
     return found;
   }
 
-  // 只加载帖子列表（供弹窗勾选），结果缓存在标签页内
+  // Load only the post list (for popup selection); result is cached in the tab
   async function listPosts(opts) {
     if (listing || crawling) return { ok: false, message: 'A task is already running' };
     listing = true;
@@ -961,7 +962,7 @@
     }
   }
 
-  // 等后台把这一帖的任务全部结案（完成/失败/丢弃），再抓下一帖
+  // Wait for the background to settle every job of this post (complete/failed/discarded) before fetching the next
   async function waitPostDone(postKey, index, total) {
     const deadline = Date.now() + 30 * 60e3;
     while (!cancelRequested && Date.now() < deadline) {
@@ -975,18 +976,30 @@
     }
   }
 
+  // Downloaded-post records saved by the background: { authorKey: { [postUrl]: { postId, date, at, full } } }.
+  async function loadDonePosts() {
+    try {
+      const got = await chrome.storage.local.get('pawchiveDonePosts');
+      return (got && got.pawchiveDonePosts) || {};
+    } catch (e) { return {}; }
+  }
+
+  function normPostUrl(u) {
+    try { const x = new URL(u); x.search = ''; x.hash = ''; return x.href; } catch (e) { return String(u || ''); }
+  }
+
   async function crawl(opts) {
-    if (crawling || listing) return { started: false, message: (globalThis.PawLang ? PawLang.pick('已有任务在进行中', 'A task is already running') : 'A task is already running') };
+    if (crawling || listing) return { started: false, message: 'A task is already running' };
     crawling = true;
     cancelRequested = false;
-    // 每次「开始下载」一个新会话；停止后同一会话迟到的帖子会被后台拒绝入队
+    // Each Start click is a new session; late posts from the same session are rejected after Stop
     const session = 's' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
     (async () => {
       try {
         const explicit = Array.isArray(opts.urls) && opts.urls.length > 0;
         let urls;
         if (explicit) {
-          // 弹窗里勾选的帖子：直接用这些 URL，不再收集列表
+          // Posts ticked in the popup: use these URLs directly, do not collect the list again
           const seen = new Set();
           urls = [];
           for (const raw of opts.urls) {
@@ -999,30 +1012,45 @@
         }
         if (opts.limit > 0 && urls.length > opts.limit) urls = urls.slice(0, opts.limit);
 
-        // 「图片存到同一个文件夹」时，目录名固定为当前页面的作者 ID（与弹窗里显示的 ID 一致）
+        // In one-folder mode the folder name is fixed to this page's author ID (same as shown in the popup)
         const postOptions = Object.assign({}, opts.options || {}, { authorId: authorKey() });
 
-        // 逐帖：抓取 → 解析 → 入队 → 等这一帖下载完 → 下一帖
+        // Incremental mode: skip posts whose files were all downloaded before for this author.
+        // A previous images-only run does not skip a later full (all media) download of the same post.
+        const skipDone = !!(opts.skipDone || (opts.options && opts.options.skipDone));
+        const wantImagesOnly = !!postOptions.imagesOnly;
+        const authorRecords = skipDone ? ((await loadDonePosts())[authorKey()] || {}) : {};
+        const isPostDone = (u) => {
+          const hit = authorRecords[normPostUrl(u)];
+          return !!hit && (wantImagesOnly || !!hit.full);
+        };
+
+        // Per post: fetch -> parse -> enqueue -> wait for this post to finish -> next
         let done = 0;
         let failed = 0;
         let skipped = 0;
         for (const item of urls) {
           if (cancelRequested) break;
           const index = done + failed + skipped + 1;
+          if (skipDone && isPostDone(item.url)) {
+            skipped++;
+            emitProgress({ type: 'pawchiveCrawlProgress', phase: 'skip', url: item.url, already: true });
+            continue;
+          }
           emitProgress({ type: 'pawchiveCrawlProgress', phase: 'post', index, total: urls.length, url: item.url });
           try {
             const html = await fetchTextRetry(item.url);
-            if (cancelRequested) break;        // 抓取期间点了停止：不再解析、不再入队
+            if (cancelRequested) break;        // Stop clicked during fetch: no more parsing or enqueueing
             const doc = new DOMParser().parseFromString(html, 'text/html');
             const payload = parsePost(doc, item.url);
             if (!payload) {
               skipped++;
-              emitProgress({ type: 'pawchiveCrawlProgress', phase: 'skip', url: item.url, reason: (globalThis.PawLang ? PawLang.pick('解析失败（非帖子页）', 'parse failed (not a post page)') : 'parse failed (not a post page)') });
+              emitProgress({ type: 'pawchiveCrawlProgress', phase: 'skip', url: item.url, reason: 'parse failed (not a post page)' });
             } else if (!explicit && !inDateRange(payload.date, opts.dateFrom, opts.dateTo)) {
               skipped++;
               emitProgress({ type: 'pawchiveCrawlProgress', phase: 'skip', url: item.url, date: payload.date });
             } else {
-              if (cancelRequested) break;      // 入队前最后一道闸
+              if (cancelRequested) break;      // Final gate before enqueue
               const res = await sendRuntimeAsync({ type: 'pawchivePost', payload, options: postOptions, session });
               if (!res || !res.ok) {
                 failed++;
@@ -1049,7 +1077,7 @@
     return { started: true };
   }
 
-  /* ---------------- 消息入口 ---------------- */
+  /* ---------------- Message entry points ---------------- */
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg || typeof msg.type !== 'string') return;
@@ -1086,13 +1114,13 @@
     }
   });
 
-  // 整页刷新 / 整站翻页后，如果之前停在勾选模式，就自动恢复（工具条 + 勾选框）
+  // After a full reload / site navigation, restore selection mode automatically if it was active (bar + checkboxes)
   try {
     const onPostPage = !!document.querySelector('section#page.site-section--post');
     if (!onPostPage && sessionStorage.getItem(SEL_MODE_KEY) === '1') enterSelection();
   } catch (e) { /* ignore */ }
 
-  // 供调试 / 测试使用（content script 运行在 isolated world，不会泄漏给页面）
+  // For debugging / tests (content script runs in an isolated world, never exposed to pages)
   globalThis.__pawchiveParse = {
     parsePost, scanPage, classifyLink, urlFilename, urlExt, inDateRange,
     filterCardsByDate, makeAuthorId, effectiveName, isFileExt, isDataUrl

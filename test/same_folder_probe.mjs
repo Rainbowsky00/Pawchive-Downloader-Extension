@@ -1,7 +1,7 @@
-// 「图片全部存到同一个文件夹」端到端验证（页内勾选 → 开始下载）：
-// 作者页 3 帖 × 2 图，选项取 storage 里的 imagesOnly + sameFolder（与弹窗写入的一致）。
-// 断言：所有图片只落在「作者 ID/文件名」一层，不再出现「作者/日期-标题/」子目录。
-// 用法：node test/same_folder_probe.mjs
+// End-to-end verification of "put all images in one folder" (in-page selection -> start download):
+// Author page with 3 posts x 2 images; options read from storage imagesOnly + sameFolder (same as the popup writes).
+// Asserts: all images land in a single "author ID/filename" level, no "author/date-title/" subfolder.
+// Usage: node test/same_folder_probe.mjs
 import { spawn, execSync } from 'node:child_process';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -18,8 +18,8 @@ const PORT_CDP = 9402;
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/* ---------- 复制扩展并放开本地站点权限 ---------- */
-// 注：不用 fs.cpSync 递归拷贝目录，Node 22 在含中文的路径上会直接崩溃，这里手写递归。
+/* ---------- Copy the extension and allow the local test site ---------- */
+// Note: do not use fs.cpSync for recursive copying; Node 22 crashes on paths containing non-ASCII characters, so copy manually.
 function copyRecursive(from, to) {
   const st = fs.statSync(from);
   if (st.isDirectory()) {
@@ -30,7 +30,7 @@ function copyRecursive(from, to) {
   }
 }
 fs.mkdirSync(EXT, { recursive: true });
-for (const item of ['background.js', 'lang.js', 'redirect.js', 'offscreen.html', 'offscreen.js', 'content', 'popup', 'mini', 'icons', '_locales']) {
+for (const item of ['background.js', 'offscreen.html', 'offscreen.js', 'content', 'popup', 'mini', 'icons', '_locales']) {
   copyRecursive(path.join(SRC, item), path.join(EXT, item));
 }
 const manifest = JSON.parse(fs.readFileSync(path.join(SRC, 'manifest.json'), 'utf8'));
@@ -43,7 +43,7 @@ fs.writeFileSync(path.join(PROFILE, 'Default', 'Preferences'), JSON.stringify({
   download: { default_directory: DL, prompt_for_download: false },
 }));
 
-/* ---------- 模拟站点：1 个作者 3 个帖子，每帖 2 张图 ---------- */
+/* ---------- Mock site: 1 author, 3 posts, 2 images each ---------- */
 const IMG = Buffer.from('x'.repeat(2048));
 function postPage(id, title) {
   return `<!DOCTYPE html><html><head><meta charset="utf-8">
@@ -114,7 +114,7 @@ async function connect() {
     } catch { /* retry */ }
     await sleep(400);
   }
-  throw new Error('CDP 未就绪');
+  throw new Error('CDP not ready');
 }
 const ev = async (expr, sid) => {
   const r = await send('Runtime.evaluate', { expression: expr, awaitPromise: true, returnByValue: true }, sid);
@@ -143,7 +143,7 @@ const walk = (d, p = '') => {
   await send('Runtime.enable', {}, gsid);
   await sleep(2500);
 
-  // 打开一个扩展页面作为“操作台”，用真实的 chrome.tabs / chrome.storage
+  // Open an extension page as the driver, using real chrome.tabs / chrome.storage
   const helper = await send('Target.createTarget', { url: `chrome-extension://${extId}/popup/popup.html` });
   const psid = (await send('Target.attachToTarget', { targetId: helper.targetId, flatten: true })).sessionId;
   await send('Runtime.enable', {}, psid);
@@ -153,13 +153,13 @@ const walk = (d, p = '') => {
   log('tabId', tabId);
   await ev(`(() => { globalThis.__msgs = []; chrome.runtime.onMessage.addListener((m) => { if (m && m.type === 'pawchiveCrawlProgress') globalThis.__msgs.push(m); }); return true; })()`, psid);
 
-  // 选项与弹窗保存的完全一致
+  // Options identical to what the popup saves
   await ev(`chrome.storage.local.set({ options: { rename: true, delay: 100, scope: 'all', limit: 0,
     dateFrom: '', dateTo: '', imagesOnly: true, sameFolder: true, folderName: '',
     naming: false, folderTemplate: '', fileTemplate: '' } })`, psid);
 
   const enter = await ev(`chrome.tabs.sendMessage(${tabId}, { type: 'pawchiveSelectMode', on: true })`, psid);
-  log('进入勾选模式', JSON.stringify(enter));
+  log('enter selection mode', JSON.stringify(enter));
   await sleep(600);
 
   const pick = await ev(`(() => {
@@ -168,7 +168,7 @@ const walk = (d, p = '') => {
     bar.querySelector('[data-act="page"]').click();
     return { clicked: true };
   })()`, gsid);
-  log('全选本页', JSON.stringify(pick));
+  log('select this page', JSON.stringify(pick));
   await sleep(600);
 
   const startBtn = await ev(`(() => {
@@ -178,7 +178,7 @@ const walk = (d, p = '') => {
     b.click();
     return { clicked: true, log: (bar.querySelector('.pwdl-log') || {}).textContent || '' };
   })()`, gsid);
-  log('开始下载', JSON.stringify(startBtn));
+  log('start download', JSON.stringify(startBtn));
 
   let done = null;
   for (let i = 0; i < 120; i++) {
@@ -189,10 +189,10 @@ const walk = (d, p = '') => {
   }
   await sleep(1500);
   const files = walk(DL);
-  log('结果', JSON.stringify({ done, files }));
+  log('result', JSON.stringify({ done, files }));
   const flat = files.length > 0 && files.every((f) => f.split('/').length === 2);
-  log(flat ? '✓ 全部图片在同一层文件夹' : '!! 仍出现帖子子目录');
-  log('期望：local-Local Author/*.jpeg（只有一层，共 6 个文件）');
+  log(flat ? '✓ all images in one folder level' : '!! post subfolders still appear');
+  log('expected: local-Local-Author/*.jpeg (one level, 6 files total)');
 
   try { await send('Browser.close'); } catch { /* ignore */ }
   await sleep(500);

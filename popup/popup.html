@@ -3,14 +3,145 @@
 <head>
   <meta charset="UTF-8">
   <title>Pawchive Downloader</title>
-  <style>
-    html, body { margin: 0; background: #16181d; color: #e6e8ee; }
-    body { padding: 16px; font: 13px "Segoe UI", system-ui, sans-serif; }
-  </style>
+  <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <div id="loading">Loading…</div>
-  <script src="../lang.js"></script>
-  <script src="../redirect.js" data-zh="popup.zh.html" data-en="popup.en.html"></script>
+  <header class="head">
+    <span class="logo">⇣</span>
+    <div>
+      <div class="title">Pawchive Downloader</div>
+      <div class="subtitle"><span id="pageKind">Detecting page…</span></div>
+    </div>
+    <button id="btnMonitor" class="mini-btn">◧ Monitor</button>
+  </header>
+
+  <section id="errorBox" class="box error hidden"></section>
+
+  <!-- Post mode -->
+  <section id="postBox" class="box hidden">
+    <div class="row"><span class="label">Author</span><b id="pAuthor"></b></div>
+    <div class="row"><span class="label">Title</span><span id="pTitle"></span></div>
+    <div class="row"><span class="label">Date</span><span id="pDate"></span></div>
+    <div class="counts" id="pCounts"></div>
+  </section>
+
+  <!-- List page mode: page info only -->
+  <section id="cardsBox" class="box hidden">
+    <div class="row"><span class="label">ID</span><span id="cUrl"></span></div>
+    <div class="row"><span class="label">Posts</span><b id="cCount"></b></div>
+    <div id="selStatus" class="hint"></div>
+  </section>
+
+  <!-- Common options -->
+  <section id="optBox" class="box hidden">
+    <div class="field">
+      <label class="chk">
+        <input type="checkbox" id="optRename">
+        Rename files (1, 01, 001 padded by total count; attachments keep original names)
+      </label>
+    </div>
+    <div class="field">
+      <label class="chk">
+        <input type="checkbox" id="optNaming">
+        Custom naming rules (folder / filename)
+      </label>
+    </div>
+    <div id="namingBox" class="hidden">
+      <div class="field inline">
+        <span class="label">Folder</span>
+        <input type="text" id="tplFolder" maxlength="160" placeholder="{author}/{date}-{title}">
+      </div>
+      <div class="chips" id="chipsFolder"></div>
+      <div class="field inline">
+        <span class="label">Filename</span>
+        <input type="text" id="tplFile" maxlength="120" placeholder="{index}">
+      </div>
+      <div class="chips" id="chipsFile"></div>
+      <div class="hint" id="tplPreview"></div>
+    </div>
+    <div class="field inline">
+      <span class="label">Date filter</span>
+      <input type="date" id="cFrom" title="Start date (post publish date, inclusive)">
+      <span class="label">~</span>
+      <input type="date" id="cTo" title="End date (post publish date, inclusive)">
+    </div>
+    <div class="hint">Save path: <code id="pathPreview">Author/YYYY-MM-DD-Title/</code></div>
+  </section>
+
+  <!-- List page actions: sits right below the date filter -->
+  <section id="cardsActions" class="box hidden">
+    <div class="field">
+      <label class="chk">
+        <input type="checkbox" id="optSkipDone">
+        Skip posts already downloaded (incremental)
+      </label>
+    </div>
+    <div class="field">
+      <label class="chk">
+        <input type="checkbox" id="optImagesOnly">
+        Images only (skip videos, attachments and links.txt)
+      </label>
+    </div>
+    <div class="field" id="sameFolderField">
+      <label class="chk">
+        <input type="checkbox" id="optSameFolder">
+        Put all images in one folder (no per-post date subfolder)
+      </label>
+      <div class="field inline hidden" id="folderNameRow">
+        <span class="label">Folder name</span>
+        <input type="text" id="optFolderName" maxlength="60" placeholder="Empty = author ID">
+      </div>
+    </div>
+    <div class="field inline">
+      <span class="label">Delay</span>
+      <input type="number" id="cDelay" min="0" step="100"> ms
+    </div>
+    <div class="btns">
+      <button id="btnPageSelect" class="primary">Select posts to download on this page</button>
+    </div>
+    <div class="btns">
+      <button id="btnCrawlAll">Download all posts of this author</button>
+    </div>
+    <div class="btns">
+      <button id="btnCrawlCancel" class="hidden">■ Stop download</button>
+    </div>
+    <div id="crawlProgress" class="progress hidden"></div>
+  </section>
+
+  <!-- Post mode actions -->
+  <section id="actionBox" class="box hidden">
+    <div class="btns">
+      <button id="btnDownload" class="primary">Download this post</button>
+    </div>
+    <div class="hint">If another download extension overwrites filenames in Edge, disable that extension in <code>edge://extensions</code> and download again. Chromium lets the last-installed extension control download names.</div>
+    <div id="postResult" class="progress hidden"></div>
+  </section>
+
+  <!-- Download progress -->
+  <section id="dlBox" class="box hidden">
+    <div class="row head-row">
+      <span class="label">Progress</span>
+      <span id="dlSummary"></span>
+    </div>
+    <div id="dlPaused" class="paused hidden">
+      <div id="dlPausedText"></div>
+      <button id="btnResume" class="primary">▶ Resume</button>
+    </div>
+    <div id="dlFailed" class="paused hidden">
+      <div id="dlFailedText"></div>
+      <button id="btnRetryFailed" class="primary">↻ Retry failed</button>
+    </div>
+    <div id="dlActive" class="dl-active"></div>
+    <div class="btns">
+      <button id="btnPauseDl">⏸ Pause</button>
+      <button id="btnStopDl">■ Stop</button>
+      <button id="btnMonitor2" class="ghost">◧ Monitor</button>
+    </div>
+    <div id="dlItems" class="dl-items"></div>
+  </section>
+
+  <footer class="foot"><span id="verText"></span></footer>
+
+  <script src="popup.js"></script>
 </body>
 </html>

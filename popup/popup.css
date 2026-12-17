@@ -136,7 +136,7 @@ input[type="text"]:focus, input[type="number"]:focus {
 
 .dir-text { white-space: pre-line; word-break: break-all; }
 
-/* 命名规则：可点选的占位符 */
+/* Naming rules: clickable placeholder chips */
 .chips {
   display: flex;
   flex-wrap: wrap;
@@ -230,7 +230,7 @@ button:disabled { opacity: .5; cursor: default; }
   color: #ffd479;
 }
 
-/* 版本号固定在弹窗右下角 */
+/* Version label pinned to the bottom-right of the popup */
 .foot {
   margin-top: 8px;
   text-align: right;
