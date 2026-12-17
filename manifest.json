@@ -39,6 +39,7 @@
         "https://*.pawchive.pw/*"
       ],
       "js": [
+        "lang.js",
         "content/content.js"
       ],
       "css": [

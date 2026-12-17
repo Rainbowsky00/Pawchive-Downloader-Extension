@@ -6,6 +6,8 @@
 (() => {
   'use strict';
 
+  const T = (zh, en) => (globalThis.PawLang ? PawLang.pick(zh, en) : en);
+
   /* ---------------- Basic helpers ---------------- */
 
   const VIDEO_EXT_RE = /\.(mp4|m4v|webm|mov|mkv|avi|wmv|flv|mpg|mpeg|mpe|ts|3gp|ogv|m2ts|vob)$/i;
@@ -511,7 +513,7 @@
     const cb = card.querySelector('.pwdl-box input');
     if (cb) cb.checked = !!on;
     const txt = card.querySelector('.pwdl-box .pwdl-txt');
-    if (txt) txt.textContent = on ? 'Selected' : 'Select';
+    if (txt) txt.textContent = on ? T('已选', 'Selected') : T('选择', 'Select');
   }
 
   function toggleUrl(url, on) {
@@ -530,7 +532,7 @@
     const box = document.createElement('span');
     box.className = 'pwdl-box';
     box.setAttribute('role', 'button');
-    box.title = 'Tick to add this post';
+    box.title = T('勾选后加入下载队列', 'Tick to add this post');
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.tabIndex = -1;
@@ -597,21 +599,21 @@
 
   function formatBarLine(msg) {
     switch (msg.phase) {
-      case 'list': return `[list] page ${msg.page}/${msg.pages}`;
-      case 'listExtend': return '[list] extending';
-      case 'listError': return `[list] failed: ${msg.url}`;
-      case 'listed': return `[list] ${msg.count} posts loaded`;
-      case 'post': return `[post] ${msg.index}/${msg.total}`;
-      case 'postQueued': return `[post] ${msg.index}/${msg.total}: ${msg.jobs} files queued`;
-      case 'postWait': return `[download] ${msg.index}/${msg.total}: ${msg.pending} left`;
-      case 'skip': return msg.already ? `[skip] already downloaded: ${msg.url}` : `[skip] ${msg.url}`;
-      case 'postError': return `[failed] ${msg.url} (${msg.message})`;
-      case 'retry': return `[retry] ${msg.url}`;
+      case 'list': return T(`[列表] 第 ${msg.page}/${msg.pages} 页`, `[list] page ${msg.page}/${msg.pages}`);
+      case 'listExtend': return T('[列表] 追加下一页', '[list] extending');
+      case 'listError': return T(`[列表] 抓取失败：${msg.url}`, `[list] failed: ${msg.url}`);
+      case 'listed': return T(`[列表] 已加载 ${msg.count} 个帖子`, `[list] ${msg.count} posts loaded`);
+      case 'post': return T(`[帖子] ${msg.index}/${msg.total}`, `[post] ${msg.index}/${msg.total}`);
+      case 'postQueued': return T(`[帖子] ${msg.index}/${msg.total}：入队 ${msg.jobs} 个文件`, `[post] ${msg.index}/${msg.total}: ${msg.jobs} files queued`);
+      case 'postWait': return T(`[下载] 第 ${msg.index}/${msg.total} 帖：剩余 ${msg.pending} 个`, `[download] ${msg.index}/${msg.total}: ${msg.pending} left`);
+      case 'skip': return msg.already ? T(`[跳过] 已下载：${msg.url}`, `[skip] already downloaded: ${msg.url}`) : T(`[跳过] ${msg.url}`, `[skip] ${msg.url}`);
+      case 'postError': return T(`[失败] ${msg.url}（${msg.message}）`, `[failed] ${msg.url} (${msg.message})`);
+      case 'retry': return T(`[重试] ${msg.url}`, `[retry] ${msg.url}`);
       case 'done': {
-        let s = `[done] ${msg.posts} posts`;
-        if (msg.failed) s += `, ${msg.failed} failed`;
-        if (msg.skipped) s += `, ${msg.skipped} skipped`;
-        if (msg.cancelled) s += ' (stopped)';
+        let s = T(`[完成] 成功 ${msg.posts} 帖`, `[done] ${msg.posts} posts`);
+        if (msg.failed) s += T(`，失败 ${msg.failed}`, `, ${msg.failed} failed`);
+        if (msg.skipped) s += T(`，跳过 ${msg.skipped}`, `, ${msg.skipped} skipped`);
+        if (msg.cancelled) s += T('（已停止）', ' (stopped)');
         return s;
       }
       default: return '';
@@ -636,10 +638,10 @@
     const num = sel.bar.querySelector('[data-pwdl-count]');
     if (num) num.textContent = String(count);
     const sub = sel.bar.querySelector('[data-pwdl-sub]');
-    if (sub) sub.textContent = ` / ${cardEls().length} on page`;
+    if (sub) sub.textContent = T(` / 本页 ${cardEls().length}`, ` / ${cardEls().length} on page`);
     const start = sel.bar.querySelector('[data-act="start"]');
     if (start) {
-      start.textContent = count ? `Start (${count})` : 'Start';
+      start.textContent = count ? T(`开始下载 (${count})`, `Start (${count})`) : T('开始下载', 'Start');
       start.disabled = !count || sel.busy;
     }
   }
@@ -650,23 +652,23 @@
     bar.className = 'pwdl-bar';
     bar.innerHTML = [
       '<div class="pwdl-hd">',
-      `<span>${'Select posts'}</span>`,
-      `<button class="pwdl-x" type="button" data-act="exit" title="${'Exit selection mode'}">✕</button>`,
+      `<span>${T('选择要下载的帖子', 'Select posts')}</span>`,
+      `<button class="pwdl-x" type="button" data-act="exit" title="${T('退出勾选模式', 'Exit selection mode')}">✕</button>`,
       '</div>',
       '<div class="pwdl-bd">',
-      `<div class="pwdl-count"><b data-pwdl-count>0</b> ${'selected'}<span class="pwdl-sub" data-pwdl-sub></span></div>`,
+      `<div class="pwdl-count"><b data-pwdl-count>0</b> ${T('帖已选', 'selected')}<span class="pwdl-sub" data-pwdl-sub></span></div>`,
       '<div class="pwdl-row">',
-      `<button class="pwdl-btn" type="button" data-act="page">${'This page'}</button>`,
-      `<button class="pwdl-btn" type="button" data-act="all">${'All pages'}</button>`,
-      `<button class="pwdl-btn" type="button" data-act="none">${'Clear'}</button>`,
+      `<button class="pwdl-btn" type="button" data-act="page">${T('全选本页', 'This page')}</button>`,
+      `<button class="pwdl-btn" type="button" data-act="all">${T('全选所有分页', 'All pages')}</button>`,
+      `<button class="pwdl-btn" type="button" data-act="none">${T('清空', 'Clear')}</button>`,
       '</div>',
       '<div class="pwdl-row">',
-      `<button class="pwdl-btn primary" type="button" data-act="start">${'Start'}</button>`,
-      `<button class="pwdl-btn" type="button" data-act="stop" style="display:none">${'Stop'}</button>`,
+      `<button class="pwdl-btn primary" type="button" data-act="start">${T('开始下载', 'Start')}</button>`,
+      `<button class="pwdl-btn" type="button" data-act="stop" style="display:none">${T('停止', 'Stop')}</button>`,
       '</div>',
       '<div class="pwdl-log"></div>',
       '</div>',
-      `<div class="pwdl-ft">${'Tick the box on each card or use the buttons above, then click Start.'}</div>`
+      `<div class="pwdl-ft">${T('勾选卡片左上角的框，或用上面的按钮批量选择；选好后点「开始下载」。', 'Tick the box on each card or use the buttons above, then click Start.')}</div>`
     ].join('');
     bar.addEventListener('click', (e) => {
       const btn = e.target && e.target.closest ? e.target.closest('[data-act]') : null;
@@ -675,7 +677,7 @@
       if (act === 'exit') exitSelection();
       else if (act === 'page') selectVisible();
       else if (act === 'all') selectAllPages();
-      else if (act === 'none') { sel.urls.clear(); saveSelection(); syncCards(); barLog('Selection cleared'); }
+      else if (act === 'none') { sel.urls.clear(); saveSelection(); syncCards(); barLog(T('已清空勾选', 'Selection cleared')); }
       else if (act === 'start') startFromBar();
       else if (act === 'stop') stopFromBar();
     });
@@ -705,21 +707,21 @@
     });
     saveSelection();
     syncCards();
-    barLog(`${added} posts added` + (skipped ? `, ${skipped} outside date range` : ''));
+    barLog(T(`本页新增 ${added} 帖`, `${added} posts added`) + (skipped ? T(`，${skipped} 帖不在时间范围`, `, ${skipped} outside date range`) : ''));
   }
 
   async function selectAllPages() {
-    if (crawling || listing) { barLog('A task is running, try again later'); return; }
+    if (crawling || listing) { barLog(T('已有任务在进行中，请稍后再试', 'A task is running, try again later')); return; }
     const o = await savedOptions();
     const from = o.dateFrom || '';
     const to = o.dateTo || '';
     const btn = sel.bar && sel.bar.querySelector('[data-act="all"]');
     if (btn) btn.disabled = true;
-    barLog('Collecting posts from all pages…');
+    barLog(T('正在收集所有分页的帖子…', 'Collecting posts from all pages…'));
     try {
       const res = await listPosts({ scope: 'all', delay: Number.isFinite(o.delay) ? o.delay : 800, maxOffset: pageMaxOffset(), dateFrom: from, dateTo: to });
       if (!res || !res.ok) {
-        barLog('Failed: ' + ((res && res.message) || ''));
+        barLog(T('收集失败：', 'Failed: ') + ((res && res.message) || ''));
         return;
       }
       let added = 0;
@@ -730,10 +732,10 @@
       });
       saveSelection();
       syncCards();
-      barLog(`${sel.urls.size} selected (${added} new)`
-        + (skipped ? `, ${skipped} outside date range` : ''));
+      barLog(T(`已选 ${sel.urls.size} 帖（本次新增 ${added}）`, `${sel.urls.size} selected (${added} new)`)
+        + (skipped ? T(`，${skipped} 帖不在时间范围`, `, ${skipped} outside date range`) : ''));
     } catch (e) {
-      barLog('Failed: ' + ((e && e.message) || e));
+      barLog(T('收集失败：', 'Failed: ') + ((e && e.message) || e));
     } finally {
       if (btn) btn.disabled = false;
     }
@@ -746,11 +748,11 @@
     const o = await savedOptions();
     sel.busy = true;
     updateBar();
-    barLog(`Starting ${urls.length} posts…`);
+    barLog(T(`开始下载 ${urls.length} 个帖子…`, `Starting ${urls.length} posts…`));
     try {
       const res = await crawl({
         urls,
-        scope: 'selected',
+        scope: T('帖已选', 'selected'),
         delay: Number.isFinite(o.delay) ? o.delay : 800,
         limit: 0,
         skipDone: o.skipDone !== false,
@@ -768,7 +770,7 @@
       if (!res || !res.started) {
         sel.busy = false;
         updateBar();
-        barLog((res && res.message) || 'Failed to start');
+        barLog((res && res.message) || T('启动失败', 'Failed to start'));
         return;
       }
       if (sel.bar) {
@@ -789,7 +791,7 @@
     if (stop) stop.style.display = 'none';
     sendRuntime({ type: 'pawchiveStopQueue' });   // Also clear the queue and cancel in-flight downloads in the background
     updateBar();
-    barLog('Stopped: queue cleared, in-flight downloads cancelled');
+    barLog(T('已停止：队列已清空，在途下载全部取消', 'Stopped: queue cleared, in-flight downloads cancelled'));
   }
 
   function enterSelection() {
@@ -949,7 +951,7 @@
 
   // Load only the post list (for popup selection); result is cached in the tab
   async function listPosts(opts) {
-    if (listing || crawling) return { ok: false, message: 'A task is already running' };
+    if (listing || crawling) return { ok: false, message: T('已有任务在进行中', 'A task is already running') };
     listing = true;
     cancelRequested = false;
     try {
@@ -989,7 +991,7 @@
   }
 
   async function crawl(opts) {
-    if (crawling || listing) return { started: false, message: 'A task is already running' };
+    if (crawling || listing) return { started: false, message: T('已有任务在进行中', 'A task is already running') };
     crawling = true;
     cancelRequested = false;
     // Each Start click is a new session; late posts from the same session are rejected after Stop
@@ -1045,7 +1047,7 @@
             const payload = parsePost(doc, item.url);
             if (!payload) {
               skipped++;
-              emitProgress({ type: 'pawchiveCrawlProgress', phase: 'skip', url: item.url, reason: 'parse failed (not a post page)' });
+              emitProgress({ type: 'pawchiveCrawlProgress', phase: 'skip', url: item.url, reason: T('解析失败（非帖子页）', 'parse failed (not a post page)') });
             } else if (!explicit && !inDateRange(payload.date, opts.dateFrom, opts.dateTo)) {
               skipped++;
               emitProgress({ type: 'pawchiveCrawlProgress', phase: 'skip', url: item.url, date: payload.date });

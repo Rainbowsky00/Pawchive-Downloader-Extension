@@ -17,16 +17,17 @@
 - The monitor window lists every failed file with its reason and has its own **Retry failed** button. A successful retry removes the job from the failed list.
 - `pawchiveRetryFailed` is a new background message; retries clear the stop latch first so they work even right after a Stop.
 
-### 3. Single English codebase (bilingual duplication removed)
+### 3. Clean bilingual language packs
 
-- The duplicated `popup.zh/en.js` and `mini.zh/en.js` pair (about 67 KB of near-identical code) is gone. There is now one `popup/popup.js`, one `mini/mini.js`, one `popup/popup.html`, one `mini/mini.html` and a single English `_locales/en` bundle.
-- `lang.js`, `redirect.js` and the Chinese locale bundle were removed; `background.js`, `content.js` and `offscreen.js` no longer use the `T(zh, en)` / `PawLang.pick()` indirection.
-- All comments, docs, tests and build scripts are English-only. The UI is English for every locale.
-- Obsolete ad-hoc probes that targeted the removed Chinese UI or were superseded by the local fixture probes were deleted from `test/`; the unit, popup, picker and end-to-end probes listed in the README remain.
+- Chinese and English UI packs are both kept: `popup/popup.en.*` + `popup/popup.zh.*`, `mini/mini.en.*` + `mini/mini.zh.*`, and the `_locales/en` + `_locales/zh_CN` bundles.
+- `lang.js` and `redirect.js` select the UI from the browser's preferred language: Simplified Chinese locales get the Chinese UI, all other locales fall back to English.
+- `background.js`, `content.js` and `offscreen.js` use the shared `T(zh, en)` / `PawLang.pick()` helpers for user-facing strings.
+- All source comments, docs, tests and build scripts are English-only; Chinese text appears only in the Chinese language pack and UI strings.
+- Obsolete ad-hoc probes were deleted from `test/`; the unit, popup, picker and end-to-end probes listed in the README remain.
 
 ### 4. Fixes and cleanup
 
-- `build_store_zip.py` accepts an optional distribution directory argument instead of hard-coding local paths; it no longer lists the removed `lang.js` / `redirect.js`.
+- `build_store_zip.py` accepts an optional distribution directory argument instead of hard-coding local paths; the package includes `lang.js`, `redirect.js` and both language packs.
 - The background unit test mock now respects the `zeroBytes` flag in `downloads.search`, and the suite grew from 67 to 77 checks covering incremental records and failed-item retry.
 
 ## Install

@@ -7,6 +7,7 @@ const dlListeners = [];
 const dlState = { hold: false, held: [], fireState: null };
 const memStorage = { data: {} };
 globalThis.__pwTestFast = true;
+globalThis.PawLang = { isZh: false, pick: (zh, en) => en };
    // Skip rate-limit interval
 
 // fetch stub: returns 1KB fake binary; can switch to 429 / 404

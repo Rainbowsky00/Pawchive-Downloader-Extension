@@ -1,3 +1,26 @@
+// Load shared language helper (service worker only; skipped in test environments).
+if (typeof importScripts === 'function') {
+  try { importScripts('lang.js'); } catch (e) { /* ignore */ }
+}
+if (!globalThis.PawLang) {
+  let __lang = 'en';
+  try { __lang = (typeof navigator !== 'undefined' && navigator.language) || __lang; } catch (e) { /* ignore */ }
+  try {
+    if (typeof chrome !== 'undefined' && chrome.i18n && chrome.i18n.getUILanguage) {
+      __lang = navigator && navigator.language ? __lang : chrome.i18n.getUILanguage();
+    }
+  } catch (e) { /* ignore */ }
+  const __lc = String(__lang || 'en').toLowerCase().replace(/_/g, '-');
+  globalThis.PawLang = {
+    lang: __lang,
+    isZh: /^zh-(cn|hans|sg|my)(-|$)/.test(__lc),
+    pick(zh, en) { return this.isZh ? zh : en; }
+  };
+}
+
+// Localized string helper: Simplified Chinese -> zh, everything else -> en.
+const T = (zh, en) => ((globalThis.PawLang && PawLang.isZh) ? zh : en);
+
 /**
   * Pawchive Downloader - background service worker (v1.9)
  *
@@ -444,8 +467,8 @@ chrome.storage.local.get([QUEUE_KEY, DONE_KEY, FOLDER_KEY, OPTS_KEY, PAUSE_KEY, 
   // Pause state persists with the queue: after the SW is recycled it stays paused instead of resuming
   if (vals[PAUSE_KEY] && vals[PAUSE_KEY].paused) {
     state.paused = true;
-    state.pauseReason = vals[PAUSE_KEY].reason || 'manual pause';
-    pushDiag({ type: 'paused', detail: 'Service worker restarted: stay paused until resumed' });
+    state.pauseReason = vals[PAUSE_KEY].reason || T('手动暂停', 'manual pause');
+    pushDiag({ type: 'paused', detail: T('Service Worker 重启：保持暂停状态，等待手动继续', 'Service worker restarted: stay paused until resumed') });
   }
   if (Array.isArray(saved) && saved.length) {
     let resumed = 0;
@@ -472,8 +495,8 @@ chrome.storage.local.get([QUEUE_KEY, DONE_KEY, FOLDER_KEY, OPTS_KEY, PAUSE_KEY, 
     state.queued = queue.length;
     refreshNextPending();
     if (expired) {
-      pushDiag({ type: 'skipped', detail: `${expired} old tasks had expired download links and were dropped; re-crawl the post` });
-      state.lastError = `${expired} old tasks had expired links; re-crawl the post`;
+      pushDiag({ type: 'skipped', detail: T(`${expired} 个旧任务的下载链接已过期，已丢弃；请重新爬取该帖子`, `${expired} old tasks had expired download links and were dropped; re-crawl the post`) });
+      state.lastError = T(`${expired} 个旧任务的链接已过期，请重新爬取`, `${expired} old tasks had expired links; re-crawl the post`);
     }
     if (resumed && !state.paused) pump();   // Paused queues restore only; wait for the user to click Resume
   }
@@ -644,7 +667,7 @@ function attemptDownload(job) {
         if (chrome.runtime.lastError || id === undefined) {
           forgetFilename(job.url, job.filename);
           item.status = 'failed';
-          state.lastError = (chrome.runtime.lastError && chrome.runtime.lastError.message) || 'download() returned no id';
+          state.lastError = (chrome.runtime.lastError && chrome.runtime.lastError.message) || T('download() 返回空', 'download() returned no id');
           finish('accept-failed', state.lastError);
           return;
         }
@@ -719,7 +742,7 @@ async function saveViaOffscreen(b64, mime, filename) {
   if (!ok) return { ok: false, unavailable: true };
   try {
     const res = await chrome.runtime.sendMessage({ type: 'pwSaveBlob', id: ++blobSaveSeq, b64, mime, filename });
-    return res || { ok: false, error: 'offscreen did not respond' };
+    return res || { ok: false, error: T('offscreen 无响应', 'offscreen did not respond') };
   } catch (e) {
     return { ok: false, error: String(e && e.message || e) };
   }
@@ -915,7 +938,7 @@ async function downloadJob(job) {
           const r = await downloadLocal(job.dataUrl, job.filename);
           if (r.ok) outcome = 'complete';
           else if (TRANSIENT_ERR_RE.test(r.acceptError || '') || gen !== controlGen) { outcome = 'transient'; errMsg = r.acceptError; }
-          else { outcome = 'fatal'; errMsg = r.acceptError || 'data URL save failed'; }
+          else { outcome = 'fatal'; errMsg = r.acceptError || T('data URL 落地失败', 'data URL save failed'); }
         } else {
           // Primary path: direct-link download
           const r = await attemptDownload(job);
@@ -923,7 +946,7 @@ async function downloadJob(job) {
             // Verify authoritative byte count: 0 bytes = rejected by site -> remove and run fetch-save fallback
           const item = await new Promise((res) =>
             chrome.downloads.search({ id: r.id }, (arr) => res((arr && arr[0]) || null)));
-          activeEntry.via = 'direct';
+          activeEntry.via = T('直链', 'direct');
           if (item) noteNameCheck(item.filename, job.filename);
           if (item && item.bytesReceived === 0) {
             try { await chrome.downloads.removeFile(r.id); } catch (e) { /* ignore */ }
@@ -938,7 +961,7 @@ async function downloadJob(job) {
           } else {
             outcome = 'complete';
           }
-          if (activeEntry.via !== 'direct+fallback' && item && item.bytesReceived === 0) activeEntry.via = 'direct';
+          if (activeEntry.via !== T('直链+回退', 'direct+fallback') && item && item.bytesReceived === 0) activeEntry.via = T('直链', 'direct');
         } else if (r.outcome === 'timeout') {
           // Timeout: the download is still running and the manager will settle it (cancel handle kept so pause/stop still works)
           outcome = 'complete';
@@ -947,7 +970,7 @@ async function downloadJob(job) {
           // Direct link rejected by site / network error -> fetch-save fallback (fetch headers are cleaner)
           // Pause/stop interruptions do not use the fallback; the control-generation branch below re-queues them so no request fires after pause
           const fetched = await fetchAndSave(job, progressCb);
-          if (fetched.ok) { outcome = 'complete'; activeEntry.via = 'direct+fallback'; }
+          if (fetched.ok) { outcome = 'complete'; activeEntry.via = T('直链+回退', 'direct+fallback'); }
           else if (fetched.networkError || fetched.acceptError) { outcome = 'transient'; errMsg = fetched.networkError || fetched.acceptError; }
           else if (typeof fetched.status === 'number') {
             outcome = (fetched.status === 404 || fetched.status === 410) ? 'fatal' : 'transient';
@@ -964,7 +987,7 @@ async function downloadJob(job) {
         state.sent++; state.completed++; consecutiveJobFailures = 0;
         settlePost(job, true, true);
         markDone(uid); noteSuccess();
-        pushDiag({ type: 'done', filename: job.filename, bytes: activeEntry.received, via: activeEntry.via || 'direct' });
+        pushDiag({ type: 'done', filename: job.filename, bytes: activeEntry.received, via: activeEntry.via || T('直链', 'direct') });
         return;
       }
       // After pause/stop/reset: no more retries and no failure counted
@@ -1020,18 +1043,18 @@ function pushItem(item) {
 
 function buildTxt(payload) {
   const L = [];
-  L.push(`Post: ${payload.title || payload.postId || '(untitled)'}`);
-  L.push(`Author: ${payload.author || '(unknown)'}`);
-  L.push(`Date: ${payload.date || '(unknown)'}`);
-  L.push(`Page: ${payload.pageUrl}`);
-  L.push(`Exported: ${new Date().toLocaleString()}`);
+  L.push(`${T('帖子', 'Post')}: ${payload.title || payload.postId || T('(无标题)', '(untitled)')}`);
+  L.push(`${T('作者', 'Author')}: ${payload.author || T('(未知)', '(unknown)')}`);
+  L.push(`${T('日期', 'Date')}: ${payload.date || T('(未知)', '(unknown)')}`);
+  L.push(`${T('页面', 'Page')}: ${payload.pageUrl}`);
+  L.push(`${T('导出时间', 'Exported')}: ${new Date().toLocaleString()}`);
   const section = (title, entries) => {
     if (!entries || !entries.length) return;
-    L.push('', `[${title}] (${entries.length})`);
+    L.push('', `${T('【', '[')}${title}${T('】', ']')} (${entries.length})`);
     entries.forEach((e) => {
       const url = typeof e === 'string' ? e : e.url;
       const name = typeof e === 'string' ? '' : (e.filename ? `  (${e.filename})` : '');
-      const pwd = typeof e === 'string' ? '' : (e.password ? `  password: ${e.password}` : '');
+      const pwd = typeof e === 'string' ? '' : (e.password ? `  ${T('密码', 'password')}: ${e.password}` : '');
       L.push(`- ${url}${name}${pwd}`);
     });
   };
@@ -1044,9 +1067,9 @@ function buildTxt(payload) {
     attachSeen.add(u);
     attachAll.push(e);
   });
-  section('Cloud storage links', payload.links && payload.links.drive);
-  section('Video links', payload.links && payload.links.video);
-  section('Attachments', attachAll);
+  section(T('云盘链接', 'Cloud storage links'), payload.links && payload.links.drive);
+  section(T('视频链接', 'Video links'), payload.links && payload.links.video);
+  section(T('附件', 'Attachments'), attachAll);
   return L.join('\r\n') + '\r\n';
 }
 
@@ -1073,10 +1096,10 @@ function resolveFolder(baseFolder, postId) {
 }
 
 function enqueuePost(payload, options, session) {
-  if (!payload || payload.kind !== 'post') return { error: 'Invalid post data' };
+  if (!payload || payload.kind !== 'post') return { error: T('无效的帖子数据', 'Invalid post data') };
   // Late posts from a stopped crawl session are always rejected; never restart the download
   if (session && blockedSessions.has(session)) {
-    return { ok: false, stopped: true, error: 'Stopped' };
+    return { ok: false, stopped: true, error: T('已停止下载', 'Stopped') };
   }
   // Any new enqueue action (new session / popup single post) = explicit download intent, clear the stop latch
   if (state.stopped) clearStopLatch();
@@ -1210,7 +1233,7 @@ function enqueuePost(payload, options, session) {
 
   trackPost(postKey, added, added > 0 ? postMeta : null);
   if (added > 0) {
-    pushDiag({ type: 'queued', filename: folder + '/ (' + added + ' tasks' + ')' });
+    pushDiag({ type: 'queued', filename: folder + '/ (' + added + T(' 个任务', ' tasks') + ')' });
     openMonitor(false);
   }
   pump();
@@ -1230,8 +1253,8 @@ function enqueuePost(payload, options, session) {
 function doPauseQueue() {
   controlGen++;
   state.paused = true;
-  pushDiag({ type: 'action', detail: 'Pause requested (in-flight cancelled, pause state saved)' });
-  state.pauseReason = 'manual pause';
+  pushDiag({ type: 'action', detail: T('暂停下载（在途已中断，暂停状态已保存）', 'Pause requested (in-flight cancelled, pause state saved)') });
+  state.pauseReason = T('手动暂停', 'manual pause');
   cancelActiveDownloads();   // Interrupt in-flight downloads immediately (re-queued, re-downloaded on resume)
   flushPersist();            // Write the queue to storage as soon as pause is clicked; survives browser close/restart
   // Persist pause state: after SW is recycled it stays paused instead of resuming by itself
@@ -1242,7 +1265,7 @@ function doPauseQueue() {
 function doResumeQueue() {
   state.paused = false;
   clearStopLatch();          // Resume = clear the stop latch (otherwise new jobs cannot be queued)
-  pushDiag({ type: 'action', detail: 'Resume requested' });
+  pushDiag({ type: 'action', detail: T('继续下载', 'Resume requested') });
   state.pauseReason = '';
   consecutiveJobFailures = 0;
   cooldownIndex = 0;
@@ -1256,7 +1279,7 @@ function doResumeQueue() {
 function doStopQueue() {
   controlGen++;
   setStopLatch();                     // Latch first: late posts of the same crawl session cannot enqueue, pump stops dispatching
-  pushDiag({ type: 'action', detail: 'Stop requested (queue cleared)' });
+  pushDiag({ type: 'action', detail: T('结束下载（队列已清空）', 'Stop requested (queue cleared)') });
   for (const j of queue) settlePost(j, true);
   queue.length = 0;
   pendingSet.clear();
@@ -1273,7 +1296,7 @@ function doStopQueue() {
 function doResetRecords() {
   controlGen++;
   setStopLatch();
-  pushDiag({ type: 'action', detail: 'Download records cleared' });
+  pushDiag({ type: 'action', detail: T('清空下载记录', 'Download records cleared') });
   doneSet.clear();
   folderOwner = {};
   for (const j of queue) settlePost(j, true);
@@ -1309,7 +1332,7 @@ function doRetryFailed() {
   for (const job of jobs) {
     if (enqueueJob({ ...job })) retried++;
   }
-  pushDiag({ type: 'action', detail: `Retry failed: ${retried} tasks re-queued` });
+  pushDiag({ type: 'action', detail: T(`已重试失败项：${retried} 个任务重新入队`, `Retry failed: ${retried} tasks re-queued`) });
   if (retried) pump();
   return { ok: true, retried };
 }

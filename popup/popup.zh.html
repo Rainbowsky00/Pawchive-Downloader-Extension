@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>Pawchive Downloader</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="head">
+    <span class="logo">⇣</span>
+    <div>
+      <div class="title">Pawchive Downloader</div>
+      <div class="subtitle"><span id="pageKind">正在检测页面…</span></div>
+    </div>
+    <button id="btnMonitor" class="mini-btn">◧ 监控小窗</button>
+  </header>
+
+  <section id="errorBox" class="box error hidden"></section>
+
+  <!-- Post mode -->
+  <section id="postBox" class="box hidden">
+    <div class="row"><span class="label">作者</span><b id="pAuthor"></b></div>
+    <div class="row"><span class="label">标题</span><span id="pTitle"></span></div>
+    <div class="row"><span class="label">日期</span><span id="pDate"></span></div>
+    <div class="counts" id="pCounts"></div>
+  </section>
+
+  <!-- List page mode: page info only -->
+  <section id="cardsBox" class="box hidden">
+    <div class="row"><span class="label">ID</span><span id="cUrl"></span></div>
+    <div class="row"><span class="label">帖子</span><b id="cCount"></b></div>
+    <div id="selStatus" class="hint"></div>
+  </section>
+
+  <!-- Common options -->
+  <section id="optBox" class="box hidden">
+    <div class="field">
+      <label class="chk">
+        <input type="checkbox" id="optRename">
+        重命名文件（1、01、001 按总数补零；附件保留原名）
+      </label>
+    </div>
+    <div class="field">
+      <label class="chk">
+        <input type="checkbox" id="optNaming">
+        自定义命名规则（文件夹 / 文件名）
+      </label>
+    </div>
+    <div id="namingBox" class="hidden">
+      <div class="field inline">
+        <span class="label">文件夹</span>
+        <input type="text" id="tplFolder" maxlength="160" placeholder="{author}/{date}-{title}">
+      </div>
+      <div class="chips" id="chipsFolder"></div>
+      <div class="field inline">
+        <span class="label">文件名</span>
+        <input type="text" id="tplFile" maxlength="120" placeholder="{index}">
+      </div>
+      <div class="chips" id="chipsFile"></div>
+      <div class="hint" id="tplPreview"></div>
+    </div>
+    <div class="field inline">
+      <span class="label">筛选日期</span>
+      <input type="date" id="cFrom" title="起始日期（帖子发布日，含当天）">
+      <span class="label">~</span>
+      <input type="date" id="cTo" title="结束日期（帖子发布日，含当天）">
+    </div>
+    <div class="hint">保存路径：<code id="pathPreview">作者/年-月-日-标题/</code></div>
+  </section>
+
+  <!-- List page actions: sits right below the date filter -->
+  <section id="cardsActions" class="box hidden">
+    <div class="field">
+      <label class="chk">
+        <input type="checkbox" id="optSkipDone">
+        跳过已下载的帖子（增量下载）
+      </label>
+    </div>
+    <div class="field">
+      <label class="chk">
+        <input type="checkbox" id="optImagesOnly">
+        只下载图片（跳过视频、附件与 links.txt）
+      </label>
+    </div>
+    <div class="field" id="sameFolderField">
+      <label class="chk">
+        <input type="checkbox" id="optSameFolder">
+        图片全部存到同一个文件夹（不再按帖子日期建子文件夹）
+      </label>
+      <div class="field inline hidden" id="folderNameRow">
+        <span class="label">文件夹名</span>
+        <input type="text" id="optFolderName" maxlength="60" placeholder="留空 = 作者 ID">
+      </div>
+    </div>
+    <div class="field inline">
+      <span class="label">每帖间隔</span>
+      <input type="number" id="cDelay" min="0" step="100"> ms
+    </div>
+    <div class="btns">
+      <button id="btnPageSelect" class="primary">勾选当前页面需要下载的帖子</button>
+    </div>
+    <div class="btns">
+      <button id="btnCrawlAll">下载该作者的全部帖子</button>
+    </div>
+    <div class="btns">
+      <button id="btnCrawlCancel" class="hidden">■ 停止下载</button>
+    </div>
+    <div id="crawlProgress" class="progress hidden"></div>
+  </section>
+
+  <!-- Post mode actions -->
+  <section id="actionBox" class="box hidden">
+    <div class="btns">
+      <button id="btnDownload" class="primary">下载此帖子</button>
+    </div>
+    <div class="hint">若 Edge 里文件名被其他下载类扩展改写，请在 <code>edge://extensions</code> 停用该扩展后重新下载；本插件会尽量重新注册命名监听避免被抢占。</div>
+    <div id="postResult" class="progress hidden"></div>
+  </section>
+
+  <!-- Download progress -->
+  <section id="dlBox" class="box hidden">
+    <div class="row head-row">
+      <span class="label">下载进度</span>
+      <span id="dlSummary"></span>
+    </div>
+    <div id="dlPaused" class="paused hidden">
+      <div id="dlPausedText"></div>
+      <button id="btnResume" class="primary">▶ 继续下载</button>
+    </div>
+    <div id="dlFailed" class="paused hidden">
+      <div id="dlFailedText"></div>
+      <button id="btnRetryFailed" class="primary">↻ 重试失败项</button>
+    </div>
+    <div id="dlActive" class="dl-active"></div>
+    <div class="btns">
+      <button id="btnPauseDl">⏸ 暂停</button>
+      <button id="btnStopDl">■ 结束</button>
+      <button id="btnMonitor2" class="ghost">◧ 监控小窗</button>
+    </div>
+    <div id="dlItems" class="dl-items"></div>
+  </section>
+
+  <footer class="foot"><span id="verText"></span></footer>
+
+  <script src="popup.zh.js"></script>
+</body>
+</html>

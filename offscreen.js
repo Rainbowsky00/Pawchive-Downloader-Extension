@@ -1,3 +1,4 @@
+const T = (zh, en) => (globalThis.PawLang ? PawLang.pick(zh, en) : en);
 // Offscreen document: turn bytes into a Blob URL and hand it to the background to start the download.
 // Do not register onDeterminingFilename here; naming is handled only by the listener in background.js.
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
@@ -12,7 +13,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       const res = await chrome.runtime.sendMessage({
         type: 'pwDownloadBlobUrl', url, filename: msg.filename
       });
-      sendResponse(res || { ok: false, error: 'background did not respond' });
+      sendResponse(res || { ok: false, error: T('后台无响应', 'background did not respond') });
     } catch (e) {
       sendResponse({ ok: false, error: String(e && e.message || e) });
     } finally {

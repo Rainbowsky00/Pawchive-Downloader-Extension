@@ -10,7 +10,7 @@ reliable filenames even when other download extensions are installed.
 | Document | What it covers |
 |---|---|
 | [Custom download modules](docs/custom-download-guide.md) | Every download switch explained — images only, one folder for all images, rename files, custom naming rules, per-post delay, date filter — plus priority rules, combination examples and FAQ |
-| [Release notes v1.9.0](docs/RELEASE_NOTES_v1.9.0.md) | Full 1.9.0 change list — incremental downloads, failed-item retry, single-language codebase |
+| [Release notes v1.9.0](docs/RELEASE_NOTES_v1.9.0.md) | Full 1.9.0 change list — incremental downloads, failed-item retry, clean bilingual language packs |
 | [Release notes v1.8.1](docs/RELEASE_NOTES_v1.8.1.md) | Full 1.8.1 change list |
 | [Release notes v1.8.0](docs/RELEASE_NOTES_v1.8.0.md) | Full 1.8.0 change list |
 | [PRIVACY.md](PRIVACY.md) | Permission usage and data handling |
@@ -73,8 +73,8 @@ reliable filenames even when other download extensions are installed.
 - **Failed items & retry** — failed tasks keep their filename and error reason. The popup and
   the monitor window list them and offer a one-click **Retry failed** button that re-queues
   every failed job.
-- **English-only UI** — one implementation and one English locale bundle for every browser
-  language.
+- **Bilingual UI** — Simplified Chinese (`zh-CN` / `zh-Hans`) for Chinese browsers and English for
+  every other locale. Source comments, repository docs and scripts stay English-only.
 
 ## Install
 

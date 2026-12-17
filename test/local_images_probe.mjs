@@ -32,7 +32,7 @@ function copyTree(src, dst) {
   }
 }
 fs.mkdirSync(EXT, { recursive: true });
-for (const item of ['background.js', 'offscreen.html', 'offscreen.js', 'content', 'popup', 'mini', 'icons', '_locales']) {
+for (const item of ['background.js', 'lang.js', 'redirect.js', 'offscreen.html', 'offscreen.js', 'content', 'popup', 'mini', 'icons', '_locales']) {
   copyTree(path.join(SRC, item), path.join(EXT, item));
 }
 const manifest = JSON.parse(fs.readFileSync(path.join(SRC, 'manifest.json'), 'utf8'));

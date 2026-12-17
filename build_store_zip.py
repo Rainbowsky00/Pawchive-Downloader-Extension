@@ -19,6 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 INCLUDE = [
     "manifest.json",
     "background.js",
+    "lang.js",
+    "redirect.js",
     "offscreen.html",
     "offscreen.js",
     "_locales/",

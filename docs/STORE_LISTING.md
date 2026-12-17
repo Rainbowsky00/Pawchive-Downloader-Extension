@@ -27,7 +27,7 @@ Pawchive Downloader helps you archive posts from pawchive.pw as a clean, numbere
 • Author pages: crawl the current page or all pages, with an optional publish-date range; optionally images only, collecting all of that author's images in a single folder whose name you can set (author ID by default).
 • Queue controls: pause, resume, stop, live progress and diagnostics in a separate monitor window. Pause cancels in-flight downloads and keeps the queue paused even after the browser restarts.
 • Edge-safe names: the extension re-registers as the filename provider; if another download extension overrides names, the UI tells you how to fix it.
-• Language: English UI for every browser locale.
+• Language: Simplified Chinese (zh-CN / zh-Hans) and English for every other locale.
 
 The extension works only on pawchive.pw. It does not collect or transmit personal data. All options, queue state and history stay in your browser profile.
 
