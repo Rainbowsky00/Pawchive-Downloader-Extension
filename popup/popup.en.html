@@ -103,9 +103,27 @@
       <button id="btnCrawlAll">Download all posts of this author</button>
     </div>
     <div class="btns">
+      <button id="btnCrawlPage">Download 0 posts on this page</button>
+    </div>
+    <div class="btns">
       <button id="btnCrawlCancel" class="hidden">■ Stop download</button>
     </div>
     <div id="crawlProgress" class="progress hidden"></div>
+    <div id="scanBox" class="box hidden">
+      <div class="row head-row">
+        <span class="label" id="scanTitle">Confirm download scope</span>
+        <span id="scanSummary"></span>
+      </div>
+      <div id="scanList" class="scan-list"></div>
+      <div class="btns">
+        <button id="btnScanConfirm" class="primary">Confirm and start</button>
+        <button id="btnScanExport">Export download list</button>
+      </div>
+      <div class="btns">
+        <button id="btnScanCancel">Cancel</button>
+      </div>
+      <div id="scanHint" class="hint">Check the file count and contents first; downloading starts only after you confirm.</div>
+    </div>
   </section>
 
   <!-- Post mode actions -->

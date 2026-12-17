@@ -601,6 +601,51 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   eq(stAfterRetry.doneCount, doneBeforeRetry + 1, 'retried job completes');
   eq(stAfterRetry.failedCount, 0, 'failed list clears after retry');
 
+  /* 20. v1.9.5 dry-run planning leaves queue/folders untouched and matches real enqueue naming */
+  clearDone();
+  captured.length = 0;
+  const planPayload = {
+    kind: 'post', pageUrl: 'https://pawchive.pw/patreon/user/1/post/900003',
+    postId: '900003', service: 'patreon', author: 'Plan Author', title: 'Plan Post', date: '2026-04-03',
+    images: [{ url: 'https://plan.test/1.jpg', filename: '1.jpg', ext: 'jpg' }],
+    videos: [{ url: 'https://plan.test/2.mp4', filename: '2.mp4', ext: 'mp4' }],
+    media: [], attach: [{ url: 'https://plan.test/a.zip', filename: 'a.zip', ext: 'zip' }],
+    links: { drive: [], video: [], attach: [] }
+  };
+  const planOpts = { rename: true, imagesOnly: false, sameFolder: true, folderName: 'Plan Folder', authorId: 'patreon-plan-author' };
+  const queuedBeforePlan = globalThis.__pawchiveBg.getState().queued;
+  const plan = globalThis.__pawchiveBg.plan(planPayload, planOpts);
+  eq(plan.ok, true, 'planPost returns ok');
+  eq(plan.jobs, 3, 'planPost counts image, video and attachment jobs');
+  eq(plan.folder, 'Plan Folder', 'planPost resolves same-folder path using author/custom folder only');
+  eq(plan.planned.map((f) => f.filename.split('/').slice(0, -1).join('/')), [
+    'Plan Folder', 'Plan Folder', 'Plan Folder'
+  ], 'planPost lists target filenames without date/post subfolders in same-folder mode');
+  eq(plan.planned.every((f) => f.filename.split('/').length === 2), true, 'planPost filenames stay one level under the author folder');
+  eq(globalThis.__pawchiveBg.getState().queued, queuedBeforePlan, 'planPost does not enqueue jobs');
+  eq(captured.length, 0, 'planPost does not start downloads');
+  const enqRes = enqueuePost(planPayload, Object.assign({}, planOpts, { skipDone: false }));
+  await drain();
+  eq(captured.map((c) => c.filename), plan.planned.map((f) => f.filename), 'planPost filenames match the real download filenames');
+  eq(enqRes.jobs, 3, 'real enqueue after planning queues the same jobs');
+
+  /* 21. v1.9.5 exported manifest describes scope, options, totals and planned files */
+  const manifestOut = globalThis.__pawchiveBg.buildManifest({
+    scanId: 'scan-1', scope: 'selected', authorId: 'patreon-plan-author', author: 'Plan Author',
+    createdAt: new Date(2026, 3, 3, 12, 34, 56).getTime(),
+    options: planOpts,
+    totals: { posts: 1, files: 3, images: 1, videos: 1, attachments: 1, txt: 0, skipped: 0, failed: 0 },
+    posts: [{ url: planPayload.pageUrl, title: 'Plan Post', date: '2026-04-03', folder: plan.folder, total: 3, files: plan.planned }]
+  });
+  const manifest = JSON.parse(manifestOut.text);
+  eq(manifestOut.filename, 'pawchive-download-list-patreon-plan-author-20260403-123456.json', 'manifest filename carries author and timestamp');
+  eq(manifest.generator, 'Pawchive Downloader', 'manifest carries generator');
+  eq(manifest.scope, 'selected', 'manifest carries scan scope');
+  eq(manifest.summary.files, 3, 'manifest summary carries total file count');
+  eq(manifest.posts.length, 1, 'manifest lists planned posts');
+  eq(manifest.posts[0].files.map((f) => f.kind), ['image', 'video', 'txt'], 'manifest lists file kinds in order');
+  eq(manifest.posts[0].files[0].filename, plan.planned[0].filename, 'manifest lists target filenames');
+
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exitCode = fail ? 1 : 0;
 })().catch((e) => { console.error('TEST FATAL', e); process.exit(1); });

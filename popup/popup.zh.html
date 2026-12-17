@@ -103,9 +103,27 @@
       <button id="btnCrawlAll">下载该作者的全部帖子</button>
     </div>
     <div class="btns">
+      <button id="btnCrawlPage">下载当前页面0帖内容</button>
+    </div>
+    <div class="btns">
       <button id="btnCrawlCancel" class="hidden">■ 停止下载</button>
     </div>
     <div id="crawlProgress" class="progress hidden"></div>
+    <div id="scanBox" class="box hidden">
+      <div class="row head-row">
+        <span class="label" id="scanTitle">确认下载范围</span>
+        <span id="scanSummary"></span>
+      </div>
+      <div id="scanList" class="scan-list"></div>
+      <div class="btns">
+        <button id="btnScanConfirm" class="primary">确认并开始下载</button>
+        <button id="btnScanExport">导出下载清单</button>
+      </div>
+      <div class="btns">
+        <button id="btnScanCancel">取消</button>
+      </div>
+      <div id="scanHint" class="hint">请确认文件数量和对应内容，确认后才会开始下载。</div>
+    </div>
   </section>
 
   <!-- Post mode actions -->

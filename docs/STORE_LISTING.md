@@ -1,6 +1,6 @@
 # Edge Add-ons store listing — Pawchive Downloader
 
-Package to upload: `pawchive-downloader-1.8.0.zip` (manifest at ZIP root).
+Package to upload: `pawchive-downloader-1.9.5.zip` (manifest at ZIP root).
 
 ## Listing (English)
 
@@ -25,6 +25,8 @@ Pawchive Downloader helps you archive posts from pawchive.pw as a clean, numbere
 • In-page post picker: click "Select posts on the page" - the popup closes, every post card gets a checkbox, and a floating bar does this page / all pages / clear / start / stop.
 • One post at a time: each post is downloaded completely before the next post is fetched, so downloads start immediately.
 • Author pages: crawl the current page or all pages, with an optional publish-date range; optionally images only, collecting all of that author's images in a single folder whose name you can set (author ID by default).
+• Current-page batch: a dedicated button below the author batch downloads only the posts currently listed on the page, with its count following the date filter.
+• Review before downloading: every batch scans first and shows posts, file totals and planned paths; confirm to start, export a JSON download manifest instead, or cancel.
 • Queue controls: pause, resume, stop, live progress and diagnostics in a separate monitor window. Pause cancels in-flight downloads and keeps the queue paused even after the browser restarts.
 • Edge-safe names: the extension re-registers as the filename provider; if another download extension overrides names, the UI tells you how to fix it.
 • Language: Simplified Chinese (zh-CN / zh-Hans) and English for every other locale.
@@ -62,7 +64,7 @@ screenshots.
 
 ## Submission checklist
 
-- [ ] Build ZIP: `pawchive-downloader-1.8.0.zip` (run `python build_store_zip.py` in the repository).
+- [ ] Build ZIP: `pawchive-downloader-1.9.5.zip` (run `python build_store_zip.py` in the repository).
 - [ ] Test the ZIP by loading it unpacked in Edge and running one post download.
 - [ ] Confirm the version is `1.8.0` and the package has no `test/`, logs, or local paths.
 - [ ] Host the privacy policy and have the URL ready.
@@ -83,4 +85,5 @@ listing. If the public listing is rejected, consider:
 - distributing the signed ZIP privately / via enterprise sideloading.
 
 Do not misrepresent the extension's purpose in the listing; that can lead to removal.
+
 

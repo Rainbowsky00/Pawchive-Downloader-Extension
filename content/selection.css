@@ -152,3 +152,48 @@ article.post-card.pwdl-card.is-sel .pwdl-box {
   color: #6f7887;
   border-top: 1px solid #2b303b;
 }
+
+/* Pre-download confirmation dialog */
+.pwdl-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483001;
+  background: rgba(0, 0, 0, .55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  font: 13px/1.45 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  text-align: left;
+}
+.pwdl-modal-box {
+  width: 520px;
+  max-width: min(92vw, 520px);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+  background: #1d2027;
+  color: #e8eaf0;
+  border: 1px solid #3a4150;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 16px 42px rgba(0, 0, 0, .6);
+}
+.pwdl-modal-summary { padding: 9px 12px 4px; font-size: 12px; color: #ffd479; }
+.pwdl-modal-list {
+  margin: 4px 12px;
+  padding: 6px 8px;
+  overflow-y: auto;
+  max-height: 46vh;
+  border: 1px solid #3a4150;
+  border-radius: 8px;
+  background: #171a21;
+  font-size: 12px;
+}
+.pwdl-post { padding: 5px 0; border-bottom: 1px dashed #333a48; }
+.pwdl-post:last-child { border-bottom: none; }
+.pwdl-post-title { font-weight: 600; }
+.pwdl-post-meta { color: #9aa3b2; font-size: 11px; word-break: break-all; }
+.pwdl-file { color: #c8ceda; font-size: 11px; padding: 1px 0 1px 8px; word-break: break-all; }
+.pwdl-modal-hint { padding: 6px 12px 0; font-size: 11px; color: #9aa3b2; }
+.pwdl-modal .pwdl-row { padding: 10px 12px 12px; margin-top: 0; }

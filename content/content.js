@@ -603,6 +603,9 @@
       case 'listExtend': return T('[列表] 追加下一页', '[list] extending');
       case 'listError': return T(`[列表] 抓取失败：${msg.url}`, `[list] failed: ${msg.url}`);
       case 'listed': return T(`[列表] 已加载 ${msg.count} 个帖子`, `[list] ${msg.count} posts loaded`);
+      case 'scan': return T(`[扫描] 第 ${msg.index}/${msg.total} 帖：${msg.url}`, `[scan] post ${msg.index}/${msg.total}: ${msg.url}`);
+      case 'scanPost': return T(`[扫描] 第 ${msg.index}/${msg.total} 帖：${msg.jobs} 个文件`, `[scan] post ${msg.index}/${msg.total}: ${msg.jobs} files`);
+      case 'scanned': return T(`[扫描完成] ${msg.posts} 帖，${msg.files} 个文件`, `[scan complete] ${msg.posts} posts, ${msg.files} files`);
       case 'post': return T(`[帖子] ${msg.index}/${msg.total}`, `[post] ${msg.index}/${msg.total}`);
       case 'postQueued': return T(`[帖子] ${msg.index}/${msg.total}：入队 ${msg.jobs} 个文件`, `[post] ${msg.index}/${msg.total}: ${msg.jobs} files queued`);
       case 'postWait': return T(`[下载] 第 ${msg.index}/${msg.total} 帖：剩余 ${msg.pending} 个`, `[download] ${msg.index}/${msg.total}: ${msg.pending} left`);
@@ -748,40 +751,159 @@
     const o = await savedOptions();
     sel.busy = true;
     updateBar();
-    barLog(T(`开始下载 ${urls.length} 个帖子…`, `Starting ${urls.length} posts…`));
+    barLog(T(`正在扫描 ${urls.length} 个帖子…`, `Scanning ${urls.length} posts…`));
     try {
-      const res = await crawl({
+      const preview = await scanDownload({
         urls,
-        scope: T('帖已选', 'selected'),
+        scope: 'selected',
         delay: Number.isFinite(o.delay) ? o.delay : 800,
-        limit: 0,
         skipDone: o.skipDone !== false,
         options: {
           rename: o.rename !== false,
           skipDone: o.skipDone !== false,
           imagesOnly: !!o.imagesOnly,
           sameFolder: !!o.sameFolder,
-          folderName: o.folderName || '',   // Custom folder name; empty falls back to the author ID in the background
-          naming: !!o.naming,               // Custom naming rules (folder / filename templates)
+          folderName: o.folderName || '',
+          naming: !!o.naming,
           folderTemplate: o.folderTemplate || '',
-          fileTemplate: o.fileTemplate || ''
+          fileTemplate: o.fileTemplate || '',
+          delay: Number.isFinite(o.delay) ? o.delay : 800,
+          dateFrom: o.dateFrom || '',
+          dateTo: o.dateTo || ''
         }
       });
-      if (!res || !res.started) {
+      if (!preview || !preview.ok) {
         sel.busy = false;
         updateBar();
-        barLog((res && res.message) || T('启动失败', 'Failed to start'));
+        barLog((preview && preview.message) || T('扫描失败', 'Scan failed'));
         return;
       }
-      if (sel.bar) {
-        const stop = sel.bar.querySelector('[data-act="stop"]');
-        if (stop) stop.style.display = '';
-      }
+      showScanConfirm(preview);
     } catch (e) {
       sel.busy = false;
       updateBar();
       barLog(String((e && e.message) || e));
     }
+  }
+
+  function previewSummaryText(preview) {
+    const t = (preview && preview.totals) || {};
+    const base = T(
+      `共 ${t.posts || 0} 个帖子，${t.files || 0} 个文件（图片 ${t.images || 0}、视频 ${t.videos || 0}、附件 ${t.attachments || 0}、清单 ${t.txt || 0}）`,
+      `${t.posts || 0} posts, ${t.files || 0} files (images ${t.images || 0}, videos ${t.videos || 0}, attachments ${t.attachments || 0}, text ${t.txt || 0})`
+    );
+    const extra = [];
+    if (t.skipped) extra.push(T(`跳过 ${t.skipped} 帖`, `${t.skipped} skipped`));
+    if (t.failed) extra.push(T(`失败 ${t.failed} 帖`, `${t.failed} failed`));
+    return base + (extra.length ? T('，', ', ') + extra.join(T('，', ', ')) : '');
+  }
+
+  function removeScanConfirm() {
+    document.querySelectorAll('.pwdl-modal').forEach((el) => el.remove());
+  }
+
+  function showScanConfirm(preview) {
+    removeScanConfirm();
+    const totals = (preview && preview.totals) || {};
+    const modal = document.createElement('div');
+    modal.className = 'pwdl-modal';
+    const box = document.createElement('div');
+    box.className = 'pwdl-modal-box';
+    const head = document.createElement('div');
+    head.className = 'pwdl-hd';
+    const title = document.createElement('span');
+    title.textContent = T('确认下载范围', 'Confirm download scope');
+    head.appendChild(title);
+    const summary = document.createElement('div');
+    summary.className = 'pwdl-modal-summary';
+    summary.textContent = previewSummaryText(preview);
+    const list = document.createElement('div');
+    list.className = 'pwdl-modal-list';
+    (preview.posts || []).forEach((post, i) => {
+      const block = document.createElement('div');
+      block.className = 'pwdl-post';
+      const ph = document.createElement('div');
+      ph.className = 'pwdl-post-title';
+      ph.textContent = `${i + 1}. ${post.title || post.url}` + (post.date ? ` (${post.date})` : '');
+      block.appendChild(ph);
+      const meta = document.createElement('div');
+      meta.className = 'pwdl-post-meta';
+      meta.textContent = `${post.total || 0} ${T('个文件', 'files')} · ${post.url || ''}`;
+      block.appendChild(meta);
+      (post.files || []).forEach((f) => {
+        const row = document.createElement('div');
+        row.className = 'pwdl-file';
+        const kind = f.kind === 'image' ? T('图片', 'image') : f.kind === 'video' ? T('视频', 'video') : f.kind === 'txt' ? T('清单', 'text') : T('附件', 'file');
+        row.textContent = `[${kind}] ${f.filename || ''}` + (f.url && f.kind !== 'txt' ? ` — ${f.url}` : '');
+        block.appendChild(row);
+      });
+      list.appendChild(block);
+    });
+    if (!list.childNodes.length) {
+      const empty = document.createElement('div');
+      empty.className = 'pwdl-post-meta';
+      empty.textContent = T('没有可下载的文件。', 'No downloadable files were found.');
+      list.appendChild(empty);
+    }
+    const hint = document.createElement('div');
+    hint.className = 'pwdl-modal-hint';
+    hint.textContent = T('请确认文件数量和对应内容，确认后才会开始下载。', 'Check the file count and contents first; downloading starts only after you confirm.');
+    const row = document.createElement('div');
+    row.className = 'pwdl-row';
+    const btnConfirm = document.createElement('button');
+    btnConfirm.type = 'button';
+    btnConfirm.className = 'pwdl-btn primary';
+    btnConfirm.textContent = T(`确认并开始下载 (${totals.posts || 0})`, `Confirm and start (${totals.posts || 0})`);
+    btnConfirm.disabled = !(totals.posts > 0);
+    const btnExport = document.createElement('button');
+    btnExport.type = 'button';
+    btnExport.className = 'pwdl-btn';
+    btnExport.textContent = T('导出下载清单', 'Export download list');
+    const btnCancel = document.createElement('button');
+    btnCancel.type = 'button';
+    btnCancel.className = 'pwdl-btn';
+    btnCancel.textContent = T('取消', 'Cancel');
+    row.append(btnConfirm, btnExport, btnCancel);
+    box.append(head, summary, list, hint, row);
+    modal.appendChild(box);
+    document.body.appendChild(modal);
+
+    btnCancel.addEventListener('click', () => {
+      try { chrome.runtime.sendMessage({ type: 'pawchiveDiscardScan', scanId: preview.scanId }); } catch (e) { /* ignore */ }
+      removeScanConfirm();
+      sel.busy = false;
+      updateBar();
+      barLog(T('已取消下载', 'Download cancelled'));
+    });
+    btnExport.addEventListener('click', async () => {
+      btnExport.disabled = true;
+      const res = await sendRuntimeAsync({ type: 'pawchiveExportManifest', preview });
+      btnExport.disabled = false;
+      if (res && res.ok) barLog(T(`下载清单已导出：${res.filename}`, `Download list exported: ${res.filename}`));
+      else barLog(T('导出失败：', 'Export failed: ') + ((res && res.error) || ''));
+    });
+    btnConfirm.addEventListener('click', async () => {
+      btnConfirm.disabled = true;
+      removeScanConfirm();
+      barLog(T(`正在确认并开始下载 ${totals.posts || 0} 帖…`, `Starting ${totals.posts || 0} posts…`));
+      try {
+        const res = await confirmScan(preview.scanId);
+        if (!res || !res.started) {
+          sel.busy = false;
+          updateBar();
+          barLog((res && res.message) || T('启动失败', 'Failed to start'));
+          return;
+        }
+        if (sel.bar) {
+          const stop = sel.bar.querySelector('[data-act="stop"]');
+          if (stop) stop.style.display = '';
+        }
+      } catch (e) {
+        sel.busy = false;
+        updateBar();
+        barLog(String((e && e.message) || e));
+      }
+    });
   }
 
   function stopFromBar() {
@@ -1079,6 +1201,215 @@
     return { started: true };
   }
 
+  /* ---------------- Pre-download scan and confirmation ---------------- */
+
+  let scanning = false;
+  let scanSeq = 0;
+  const scanCache = new Map();
+
+  function currentPageCards() {
+    const sc = scanPage();
+    return sc && sc.kind === 'cards' && Array.isArray(sc.cards) ? sc.cards : [];
+  }
+
+  function currentAuthorName(fallback) {
+    try {
+      const meta = document.querySelector('meta[name="artist_name"]');
+      if (meta && meta.content) return meta.content.trim();
+      const header = document.querySelector('h1, .artist-name, .profile-name');
+      if (header && header.textContent) return header.textContent.trim();
+    } catch (e) { /* ignore */ }
+    return fallback || '';
+  }
+
+  async function scanDownload(opts) {
+    if (scanning || listing || crawling) return { ok: false, message: T('已有任务在进行中', 'A task is already running') };
+    scanning = true;
+    cancelRequested = false;
+    const scanId = 'scan-' + (++scanSeq) + '-' + Date.now().toString(36);
+    try {
+      const explicit = Array.isArray(opts.urls) && opts.urls.length > 0;
+      let urlItems;
+      if (explicit) {
+        const seen = new Set();
+        urlItems = [];
+        for (const raw of opts.urls) {
+          const u = cleanPostUrl(raw, location.href);
+          if (u && !seen.has(u)) { seen.add(u); urlItems.push({ url: u }); }
+        }
+      } else if (opts.scope === 'page') {
+        const cards = currentPageCards();
+        if (!cards.length) return { ok: false, message: T('当前页面没有可下载的帖子', 'No posts found on this page') };
+        const seen = new Set();
+        urlItems = [];
+        for (const c of cards) {
+          const u = cleanPostUrl(c.url, location.href);
+          if (u && !seen.has(u)) { seen.add(u); urlItems.push({ url: u }); }
+        }
+      } else {
+        const found = await collectList(opts);
+        const seen = new Set();
+        urlItems = [];
+        for (const c of found) {
+          const u = cleanPostUrl(c.url, location.href);
+          if (u && !seen.has(u)) { seen.add(u); urlItems.push({ url: u }); }
+        }
+      }
+      if (opts.limit > 0 && urlItems.length > opts.limit) urlItems = urlItems.slice(0, opts.limit);
+
+      const postOptions = Object.assign({}, opts.options || {}, { authorId: authorKey() });
+      const skipDone = !!(opts.skipDone || postOptions.skipDone);
+      const wantImagesOnly = !!postOptions.imagesOnly;
+      const authorRecords = skipDone ? ((await loadDonePosts())[authorKey()] || {}) : {};
+      const isPostDone = (u) => {
+        const hit = authorRecords[normPostUrl(u)];
+        return !!hit && (wantImagesOnly || !!hit.full);
+      };
+
+      const entries = [];
+      const posts = [];
+      let skipped = 0;
+      let failed = 0;
+      const total = urlItems.length;
+      for (let i = 0; i < urlItems.length; i++) {
+        if (cancelRequested) return { ok: false, cancelled: true, message: T('已取消扫描', 'Scan cancelled') };
+        const item = urlItems[i];
+        emitProgress({ type: 'pawchiveCrawlProgress', phase: 'scan', index: i + 1, total, url: item.url });
+        if (skipDone && isPostDone(item.url)) {
+          skipped++;
+          emitProgress({ type: 'pawchiveCrawlProgress', phase: 'skip', url: item.url, already: true });
+          continue;
+        }
+        try {
+          const html = await fetchTextRetry(item.url);
+          if (cancelRequested) return { ok: false, cancelled: true, message: T('已取消扫描', 'Scan cancelled') };
+          const doc = new DOMParser().parseFromString(html, 'text/html');
+          const payload = parsePost(doc, item.url);
+          if (!payload) {
+            skipped++;
+            emitProgress({ type: 'pawchiveCrawlProgress', phase: 'skip', url: item.url, reason: T('解析失败（非帖子页）', 'parse failed (not a post page)') });
+          } else if (!explicit && !inDateRange(payload.date, opts.dateFrom, opts.dateTo)) {
+            skipped++;
+            emitProgress({ type: 'pawchiveCrawlProgress', phase: 'skip', url: item.url, date: payload.date });
+          } else {
+            const plan = await sendRuntimeAsync({ type: 'pawchivePlanPost', payload, options: postOptions });
+            if (!plan || !plan.ok) {
+              failed++;
+              emitProgress({ type: 'pawchiveCrawlProgress', phase: 'postError', url: item.url, message: (plan && plan.error) || 'plan failed' });
+            } else if (!plan.jobs) {
+              skipped++;
+              emitProgress({ type: 'pawchiveCrawlProgress', phase: 'skip', url: item.url, reason: T('没有可下载的文件', 'no downloadable files') });
+            } else {
+              entries.push({ url: item.url, payload, postOptions });
+              posts.push({
+                url: item.url,
+                title: payload.title || `post-${payload.postId || ''}`,
+                date: payload.date || '',
+                author: payload.author || '',
+                folder: plan.folder || '',
+                counts: { image: plan.images || 0, video: plan.videos || 0, file: plan.files || 0, txt: plan.txt || 0 },
+                total: plan.jobs || 0,
+                files: (plan.planned || []).map((f) => ({ kind: f.kind || '', filename: f.filename || '', url: f.url || '' }))
+              });
+              emitProgress({
+                type: 'pawchiveCrawlProgress', phase: 'scanPost', index: i + 1, total,
+                url: item.url, jobs: plan.jobs || 0, folder: plan.folder || ''
+              });
+            }
+          }
+        } catch (e) {
+          failed++;
+          emitProgress({ type: 'pawchiveCrawlProgress', phase: 'postError', url: item.url, message: String(e) });
+        }
+        if (!cancelRequested && i < urlItems.length - 1) await sleep(opts.delay);
+      }
+
+      const totals = {
+        posts: posts.length,
+        files: posts.reduce((n, p) => n + (p.total || 0), 0),
+        images: posts.reduce((n, p) => n + ((p.counts && p.counts.image) || 0), 0),
+        videos: posts.reduce((n, p) => n + ((p.counts && p.counts.video) || 0), 0),
+        attachments: posts.reduce((n, p) => n + ((p.counts && p.counts.file) || 0), 0),
+        txt: posts.reduce((n, p) => n + ((p.counts && p.counts.txt) || 0), 0),
+        skipped,
+        failed
+      };
+      const preview = {
+        ok: true,
+        scanId,
+        scope: opts.scope || 'all',
+        authorId: authorKey(),
+        author: (entries[0] && entries[0].payload && entries[0].payload.author) || currentAuthorName(''),
+        createdAt: Date.now(),
+        options: Object.assign({}, postOptions, { dateFrom: opts.dateFrom || '', dateTo: opts.dateTo || '' }),
+        totals,
+        posts
+      };
+      scanCache.set(scanId, { entries, preview, createdAt: Date.now() });
+      for (const [k, v] of scanCache) {
+        if (Date.now() - v.createdAt > 10 * 60e3) scanCache.delete(k);
+      }
+      emitProgress({
+        type: 'pawchiveCrawlProgress', phase: 'scanned', scanId,
+        posts: totals.posts, files: totals.files, skipped: totals.skipped, failed: totals.failed
+      });
+      return preview;
+    } finally {
+      scanning = false;
+    }
+  }
+
+  async function confirmScan(scanId) {
+    const cached = scanCache.get(scanId);
+    if (!cached) return { started: false, message: T('扫描结果已过期，请重新扫描', 'Scan result expired; scan again') };
+    if (scanning || listing || crawling) return { started: false, message: T('已有任务在进行中', 'A task is already running') };
+    crawling = true;
+    cancelRequested = false;
+    const entries = cached.entries;
+    const skippedInitial = (cached.preview && cached.preview.totals && cached.preview.totals.skipped) || 0;
+    const delay = Number.isFinite(cached.preview && cached.preview.options && cached.preview.options.delay)
+      ? cached.preview.options.delay : 800;
+    const session = 's' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+    (async () => {
+      try {
+        let done = 0;
+        let failed = 0;
+        for (let i = 0; i < entries.length; i++) {
+          if (cancelRequested) break;
+          const e = entries[i];
+          const index = i + 1;
+          const total = entries.length;
+          emitProgress({ type: 'pawchiveCrawlProgress', phase: 'post', index, total, url: e.url });
+          try {
+            const res = await sendRuntimeAsync({ type: 'pawchivePost', payload: e.payload, options: e.postOptions, session });
+            if (!res || !res.ok) {
+              failed++;
+              emitProgress({ type: 'pawchiveCrawlProgress', phase: 'postError', url: e.url, message: (res && res.error) || 'enqueue failed' });
+            } else {
+              if (res.jobs > 0 && res.postKey) {
+                emitProgress({ type: 'pawchiveCrawlProgress', phase: 'postQueued', index, total, jobs: res.jobs, folder: res.folder });
+                await waitPostDone(res.postKey, index, total);
+              }
+              done++;
+            }
+          } catch (e2) {
+            failed++;
+            emitProgress({ type: 'pawchiveCrawlProgress', phase: 'postError', url: e.url, message: String(e2) });
+          }
+          if (!cancelRequested && i < entries.length - 1) await sleep(delay);
+        }
+        emitProgress({
+          type: 'pawchiveCrawlProgress', phase: 'done',
+          posts: done, failed, skipped: skippedInitial, cancelled: cancelRequested
+        });
+        scanCache.delete(scanId);
+      } finally {
+        crawling = false;
+      }
+    })();
+    return { started: true };
+  }
+
   /* ---------------- Message entry points ---------------- */
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
@@ -1090,6 +1421,19 @@
     if (msg.type === 'pawchiveCrawl') {
       crawl(msg).then(sendResponse);
       return true;
+    }
+    if (msg.type === 'pawchiveScanPlan') {
+      scanDownload(msg).then(sendResponse).catch((e) => sendResponse({ ok: false, message: String(e) }));
+      return true;
+    }
+    if (msg.type === 'pawchiveConfirmScan') {
+      confirmScan(msg.scanId).then(sendResponse);
+      return true;
+    }
+    if (msg.type === 'pawchiveDiscardScan') {
+      if (msg.scanId) scanCache.delete(msg.scanId);
+      sendResponse({ ok: true });
+      return;
     }
     if (msg.type === 'pawchiveListPosts') {
       listPosts(msg).then(sendResponse).catch((e) => sendResponse({ ok: false, message: String(e) }));

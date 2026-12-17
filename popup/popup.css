@@ -265,3 +265,24 @@ button:disabled { opacity: .5; cursor: default; }
 .post-item .post-title { flex: 1; word-break: break-all; }
 .post-item .post-meta { color: #9aa3b2; white-space: nowrap; flex: 0 0 auto; }
 .post-empty { color: #9aa3b2; padding: 4px 0; }
+
+/* Pre-download scope preview */
+.scan-list {
+  margin-top: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid #3a4150;
+  border-radius: 7px;
+  padding: 6px 8px;
+  background: #1a1e26;
+  font-size: 11px;
+}
+.scan-post { padding: 5px 0; border-bottom: 1px dashed #333a48; }
+.scan-post:last-child { border-bottom: none; }
+.scan-post-title { font-weight: 600; color: #e6e8ee; word-break: break-all; }
+.scan-post-meta { color: #9aa3b2; word-break: break-all; margin-top: 2px; }
+.scan-files { margin-top: 3px; padding-left: 8px; }
+.scan-file { color: #c8ceda; word-break: break-all; padding: 1px 0; }
+.scan-file .scan-url { color: #7d8798; }
+.scan-empty { color: #9aa3b2; padding: 4px 0; }
+#scanBox .hint { margin-top: 6px; }

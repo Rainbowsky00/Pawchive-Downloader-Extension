@@ -180,6 +180,19 @@ const walk = (d, p = '') => {
   })()`, gsid);
   log('start download', JSON.stringify(startBtn));
 
+  let confirmed = false;
+  for (let i = 0; i < 60; i++) {
+    await sleep(300);
+    confirmed = await ev(`(() => {
+      const b = document.querySelector('.pwdl-modal-box button.primary');
+      if (!b || b.disabled) return false;
+      b.click();
+      return true;
+    })()`, gsid);
+    if (confirmed) break;
+  }
+  log('confirmed preview modal', confirmed);
+
   let done = null;
   for (let i = 0; i < 120; i++) {
     await sleep(1000);

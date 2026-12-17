@@ -13,7 +13,11 @@
     cUrl: $('cUrl'), cCount: $('cCount'), cDelay: $('cDelay'), selStatus: $('selStatus'),
     cFrom: $('cFrom'), cTo: $('cTo'), btnPageSelect: $('btnPageSelect'),
     btnCrawlAll: $('btnCrawlAll'),
+    btnCrawlPage: $('btnCrawlPage'),
     btnCrawlCancel: $('btnCrawlCancel'), crawlProgress: $('crawlProgress'),
+    scanBox: $('scanBox'), scanTitle: $('scanTitle'), scanSummary: $('scanSummary'),
+    scanList: $('scanList'), btnScanConfirm: $('btnScanConfirm'), btnScanExport: $('btnScanExport'),
+    btnScanCancel: $('btnScanCancel'), scanHint: $('scanHint'),
     optRename: $('optRename'), pathPreview: $('pathPreview'),
     optNaming: $('optNaming'), namingBox: $('namingBox'), tplFolder: $('tplFolder'), tplFile: $('tplFile'),
     chipsFolder: $('chipsFolder'), chipsFile: $('chipsFile'), tplPreview: $('tplPreview'),
@@ -33,7 +37,7 @@
   // DOM integrity check: browsers cache unpacked-extension HTML, so after an update the
   // page can still be the old version. Report it clearly instead of silently failing.
   const REQUIRED_IDS = ['pageKind', 'errorBox', 'optRename', 'optNaming', 'tplFolder', 'tplFile',
-    'cFrom', 'cTo', 'btnPageSelect', 'btnCrawlAll', 'optSkipDone', 'optImagesOnly', 'optSameFolder', 'optFolderName',
+    'cFrom', 'cTo', 'btnPageSelect', 'btnCrawlAll', 'btnCrawlPage', 'scanBox', 'btnScanConfirm', 'btnScanExport', 'btnScanCancel', 'optSkipDone', 'optImagesOnly', 'optSameFolder', 'optFolderName',
     'cardsActions', 'btnDownload', 'dlBox', 'btnResume', 'verText'];
   const missingEls = REQUIRED_IDS.filter((id) => !document.getElementById(id));
   if (missingEls.length) {
@@ -49,6 +53,8 @@
   let tabId = null;
   let crawlActive = false;
   let receivedPosts = 0;
+  let scanPreview = null;
+  let scanBusy = false;
 
   // imagesOnly / sameFolder only affect "download all posts of this author" and
   // in-page selection downloads; single-post download ignores them (see btnDownload).
@@ -262,6 +268,140 @@
     }
   }
 
+  function inDateRangeLocal(date, from, to) {
+    if (!from && !to) return true;
+    if (!date) return false;
+    if (from && date < from) return false;
+    if (to && date > to) return false;
+    return true;
+  }
+
+  function pageCardsInRange() {
+    if (!scan || scan.kind !== 'cards' || !Array.isArray(scan.cards)) return [];
+    const from = (els.cFrom && els.cFrom.value) || '';
+    const to = (els.cTo && els.cTo.value) || '';
+    return scan.cards.filter((c) => inDateRangeLocal(c.date || '', from, to));
+  }
+
+  function updatePageDownloadButton() {
+    if (!els.btnCrawlPage) return;
+    const n = pageCardsInRange().length;
+    els.btnCrawlPage.textContent = `Download ${n} post${n === 1 ? '' : 's'} on this page`;
+    els.btnCrawlPage.disabled = scanBusy || n === 0;
+  }
+
+  function previewSummaryText(preview) {
+    const t = (preview && preview.totals) || {};
+    const base = (t) => {
+      const base = `${t.posts || 0} posts, ${t.files || 0} files (images ${t.images || 0}, videos ${t.videos || 0}, attachments ${t.attachments || 0}, text ${t.txt || 0})`;
+      const extra = [];
+      if (t.skipped) extra.push(`${t.skipped} skipped`);
+      if (t.failed) extra.push(`${t.failed} failed`);
+      return base + (extra.length ? ', ' + extra.join(', ') : '');
+    };
+    return base(t);
+  }
+
+  function kindLabel(kind) {
+    if (kind === 'image') return "image";
+    if (kind === 'video') return "video";
+    if (kind === 'txt') return "text";
+    return "file";
+  }
+
+  function clearScanPreview() {
+    scanPreview = null;
+    if (els.scanList) els.scanList.replaceChildren();
+    show(els.scanBox, false);
+  }
+
+  function renderScanPreview(preview) {
+    scanPreview = preview;
+    show(els.scanBox, true);
+    if (els.scanSummary) els.scanSummary.textContent = previewSummaryText(preview);
+    if (els.scanList) {
+      const nodes = [];
+      (preview.posts || []).forEach((post, i) => {
+        const block = document.createElement('div');
+        block.className = 'scan-post';
+        const title = document.createElement('div');
+        title.className = 'scan-post-title';
+        title.textContent = `${i + 1}. ${post.title || post.url}` + (post.date ? ` (${post.date})` : '');
+        const meta = document.createElement('div');
+        meta.className = 'scan-post-meta';
+        meta.textContent = `${post.total || 0} ${"files"} · ${post.url || ''}`;
+        const files = document.createElement('div');
+        files.className = 'scan-files';
+        (post.files || []).forEach((f) => {
+          const row = document.createElement('div');
+          row.className = 'scan-file';
+          row.textContent = `[${kindLabel(f.kind)}] ${f.filename || ''}`;
+          if (f.url && f.kind !== 'txt') {
+            const u = document.createElement('span');
+            u.className = 'scan-url';
+            u.textContent = ' — ' + f.url;
+            row.appendChild(u);
+          }
+          files.appendChild(row);
+        });
+        block.append(title, meta, files);
+        nodes.push(block);
+      });
+      if (!nodes.length) {
+        const empty = document.createElement('div');
+        empty.className = 'scan-empty';
+        empty.textContent = "No downloadable files were found.";
+        nodes.push(empty);
+      }
+      els.scanList.replaceChildren(...nodes);
+    }
+    const totalPosts = (preview.totals && preview.totals.posts) || 0;
+    if (els.btnScanConfirm) els.btnScanConfirm.disabled = totalPosts === 0;
+    if (els.btnScanExport) els.btnScanExport.disabled = false;
+    if (els.scanHint) els.scanHint.textContent = "Check the file count and contents first; downloading starts only after you confirm.";
+  }
+
+  async function startScan(scope) {
+    if (!tabId || scanBusy) return;
+    const o = getOptions();
+    scanBusy = true;
+    updatePageDownloadButton();
+    els.btnCrawlAll.disabled = true;
+    if (els.btnPageSelect) els.btnPageSelect.disabled = true;
+    clearScanPreview();
+    startCrawlUi("Scanning files to download…");
+    try {
+      const res = await chrome.tabs.sendMessage(tabId, {
+        type: 'pawchiveScanPlan',
+        scope,
+        maxOffset: (scan && scan.maxOffset) || 0,
+        delay: o.delay,
+        dateFrom: o.dateFrom,
+        dateTo: o.dateTo,
+        skipDone: o.skipDone,
+        options: o
+      });
+      crawlActive = false;
+      show(els.btnCrawlCancel, false);
+      els.btnCrawlCancel.disabled = false;
+      if (!res || !res.ok) {
+        els.crawlProgress.textContent = (res && res.message) || "Scan failed";
+        return;
+      }
+      renderScanPreview(res);
+    } catch (e) {
+      crawlActive = false;
+      show(els.btnCrawlCancel, false);
+      els.btnCrawlCancel.disabled = false;
+      els.crawlProgress.textContent = "Scan failed" + ': ' + ((e && e.message) || e);
+    } finally {
+      scanBusy = false;
+      els.btnCrawlAll.disabled = false;
+      if (els.btnPageSelect) els.btnPageSelect.disabled = false;
+      updatePageDownloadButton();
+    }
+  }
+
   function renderScan() {
     show(els.optBox, true);
     if (scan.kind === 'post') {
@@ -287,7 +427,8 @@
       updateNamingUI();       // and the {authorId} shown in the naming preview
       renderSelectionState();
       show(els.cardsBox, true);
-      show(els.cardsActions, true);   // download buttons sit below the date filter
+      show(els.cardsActions, true);
+      updatePageDownloadButton();   // download buttons sit below the date filter
     } else {
       els.pageKind.textContent = 'Unsupported page';
       showError('This page is neither a post page nor a post list. Open a Pawchive post or author page and try again.');
@@ -367,8 +508,8 @@
 
   els.optRename.addEventListener('change', saveOptions);
   if (els.cDelay) els.cDelay.addEventListener('change', saveOptions);
-  if (els.cFrom) els.cFrom.addEventListener('change', saveOptions);
-  if (els.cTo) els.cTo.addEventListener('change', saveOptions);
+  if (els.cFrom) els.cFrom.addEventListener('change', () => { updatePageDownloadButton(); saveOptions(); });
+  if (els.cTo) els.cTo.addEventListener('change', () => { updatePageDownloadButton(); saveOptions(); });
   if (els.optSkipDone) els.optSkipDone.addEventListener('change', saveOptions);
   if (els.optImagesOnly) els.optImagesOnly.addEventListener('change', () => { updateSameFolderUI(); saveOptions(); });
   // Two directory rules are mutually exclusive: turning one on turns the other off
@@ -454,36 +595,61 @@
       els.btnPageSelect.disabled = false;
     }
   });
-
-  // List page: download every post of this author (the content script walks the pagination)
-  els.btnCrawlAll.addEventListener('click', async () => {
-    if (!tabId) return;
-    const o = getOptions();
-    els.btnCrawlAll.disabled = true;
-    startCrawlUi('Collecting all posts of this author…');
+  // List page: scan the target posts/files first, show the preview, then download after confirmation.
+  els.btnCrawlAll.addEventListener('click', () => startScan('all'));
+  if (els.btnCrawlPage) els.btnCrawlPage.addEventListener('click', () => startScan('page'));
+  if (els.btnScanConfirm) els.btnScanConfirm.addEventListener('click', async () => {
+    if (!scanPreview || !tabId || scanBusy) return;
+    els.btnScanConfirm.disabled = true;
+    const scanId = scanPreview.scanId;
+    startCrawlUi("Starting download…");
     try {
-      const res = await chrome.tabs.sendMessage(tabId, {
-        type: 'pawchiveCrawl',
-        scope: 'all',
-        maxOffset: (scan && scan.maxOffset) || 0,
-        delay: o.delay,
-        dateFrom: o.dateFrom,
-        dateTo: o.dateTo,
-        skipDone: o.skipDone,
-        options: o
-      });
+      const res = await chrome.tabs.sendMessage(tabId, { type: 'pawchiveConfirmScan', scanId });
       if (!res || !res.started) {
         crawlActive = false;
-        els.crawlProgress.textContent = (res && res.message) || 'Failed to start';
         show(els.btnCrawlCancel, false);
+        els.crawlProgress.textContent = (res && res.message) || "Failed to start";
+        els.btnScanConfirm.disabled = false;
+        return;
       }
+      clearScanPreview();
+      crawlActive = true;
+      show(els.btnCrawlCancel, true);
+      els.btnCrawlCancel.disabled = false;
+      els.crawlProgress.textContent = "Scope confirmed, starting download…";
     } catch (e) {
       crawlActive = false;
-      els.crawlProgress.textContent = 'Failed to start: ' + e.message;
       show(els.btnCrawlCancel, false);
-    } finally {
-      els.btnCrawlAll.disabled = false;
+      els.crawlProgress.textContent = "Failed to start" + ': ' + ((e && e.message) || e);
+      els.btnScanConfirm.disabled = false;
     }
+  });
+  if (els.btnScanExport) els.btnScanExport.addEventListener('click', async () => {
+    if (!scanPreview) return;
+    els.btnScanExport.disabled = true;
+    if (els.scanHint) els.scanHint.textContent = "Download list exported" + '…';
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'pawchiveExportManifest', preview: scanPreview });
+      if (els.scanHint) {
+        els.scanHint.textContent = res && res.ok
+          ? "Download list exported: " + res.filename
+          : "Export failed: " + ((res && res.error) || '');
+      }
+    } catch (e) {
+      if (els.scanHint) els.scanHint.textContent = "Export failed: " + ((e && e.message) || e);
+    } finally {
+      els.btnScanExport.disabled = false;
+    }
+  });
+  if (els.btnScanCancel) els.btnScanCancel.addEventListener('click', async () => {
+    const scanId = scanPreview ? scanPreview.scanId : '';
+    if (scanId && tabId) {
+      try { await chrome.tabs.sendMessage(tabId, { type: 'pawchiveDiscardScan', scanId }); } catch (e) { /* ignore */ }
+    }
+    clearScanPreview();
+    crawlActive = false;
+    show(els.btnCrawlCancel, false);
+    show(els.crawlProgress, false);
   });
 
   els.btnCrawlCancel.addEventListener('click', async () => {
@@ -539,7 +705,7 @@
         show(els.btnCrawlCancel, false);
         if (tabId) {
           chrome.tabs.sendMessage(tabId, { type: 'pawchiveScan' }).then((s) => {
-            if (s && s.kind === 'cards') { scan = s; renderSelectionState(); }
+            if (s && s.kind === 'cards') { scan = s; renderSelectionState(); updatePageDownloadButton(); }
           }).catch(() => {});
         }
       }
@@ -558,6 +724,9 @@
       case 'postError': return `[post] failed: ${msg.url} (${msg.message})`;
       case 'postQueued': return `[post] ${msg.index}/${msg.total}: queued ${msg.jobs} files`;
       case 'postWait': return `[download] post ${msg.index}/${msg.total}: ${msg.pending} left (done ${msg.done}${msg.failed ? `, failed ${msg.failed}` : ''})`;
+      case 'scan': return `[scan] post ${msg.index}/${msg.total}: ${msg.url}`;
+      case 'scanPost': return `[scan] post ${msg.index}/${msg.total}: ${msg.jobs} files`;
+      case 'scanned': return `[scan done] ${msg.posts} posts, ${msg.files} files`;
       case 'listed': return `[list] loaded ${msg.count} posts`;
       case 'done': {
         const parts = [`[done] ${msg.posts} posts succeeded`];

@@ -73,8 +73,35 @@ const ev = async (expr, sid) => {
     install(chrome.tabs, 'sendMessage', async (id, msg) => {
       if (msg.type === 'pawchiveScan') return scan;
       if (msg.type === 'pawchiveSelectMode') { globalThis.__selMsg = msg; return { ok: true, mode: true, count: 0 }; }
+      if (msg.type === 'pawchiveScanPlan') {
+        globalThis.__scanMsg = msg;
+        return {
+          ok: true, scanId: 'scan-test', scope: msg.scope,
+          authorId: 'local-Local Author', author: 'Local Author', createdAt: Date.now(),
+          options: msg.options || {},
+          totals: { posts: 2, files: 3, images: 2, videos: 1, attachments: 0, txt: 0, skipped: 0, failed: 0 },
+          posts: [
+            { url: 'http://fake.test/post/1', title: 'Post One', date: '2026-01-01', folder: 'Local Author/2026-01-01-Post One',
+              total: 2, counts: { image: 1, video: 1, file: 0, txt: 0 },
+              files: [
+                { kind: 'image', filename: 'Local Author/2026-01-01-Post One/01.jpeg', url: 'http://fake.test/f/1' },
+                { kind: 'video', filename: 'Local Author/2026-01-01-Post One/02.mp4', url: 'http://fake.test/f/2' }
+              ] },
+            { url: 'http://fake.test/post/2', title: 'Post Two', date: '2026-01-02', folder: 'Local Author/2026-01-02-Post Two',
+              total: 1, counts: { image: 1, video: 0, file: 0, txt: 0 },
+              files: [{ kind: 'image', filename: 'Local Author/2026-01-02-Post Two/01.jpeg', url: 'http://fake.test/f/3' }] }
+          ]
+        };
+      }
+      if (msg.type === 'pawchiveConfirmScan') { globalThis.__confirmScan = msg; return { started: true }; }
+      if (msg.type === 'pawchiveDiscardScan') { globalThis.__discardScan = msg; return { ok: true }; }
       if (msg.type === 'pawchiveCrawl') { globalThis.__crawlMsg = msg; return { started: true }; }
       return null;
+    });
+    install(chrome.runtime, 'sendMessage', async (msg) => {
+      if (msg.type === 'pawchiveExportManifest') { globalThis.__exportMsg = msg; return { ok: true, filename: 'pawchive-download-list-test.json' }; }
+      if (msg.type === 'pawchiveGetState') return null;
+      return { ok: true };
     });
   })();`;
   await send('Page.addScriptToEvaluateOnNewDocument', { source: fake }, sid);
@@ -87,6 +114,15 @@ const ev = async (expr, sid) => {
     status: (document.getElementById('selStatus') || {}).textContent || '',
     hasList: !!document.getElementById('postList'),
     crawlAll: !!document.getElementById('btnCrawlAll'),
+    crawlPage: (() => { const b = document.getElementById('btnCrawlPage'); return b ? { text: b.textContent, cls: b.className, disabled: b.disabled } : null; })(),
+    pageBelowAll: (() => {
+      const a = document.getElementById('btnCrawlAll'); const b = document.getElementById('btnCrawlPage');
+      return !!(a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING));
+    })(),
+    scanVisible: (() => { const b = document.getElementById('scanBox'); return !!b && !b.classList.contains('hidden'); })(),
+    scanSummary: (document.getElementById('scanSummary') || {}).textContent || '',
+    scanList: (document.getElementById('scanList') || {}).textContent || '',
+    scanHint: (document.getElementById('scanHint') || {}).textContent || '',
     imagesOnly: !!document.getElementById('optImagesOnly'),
     sameFolderHidden: (document.getElementById('sameFolderField') || {}).className || '',
     sameFolderChecked: !!(document.getElementById('optSameFolder') || {}).checked,
@@ -134,6 +170,9 @@ const ev = async (expr, sid) => {
   check(s1.btn === 'Select posts to download on this page', 'entry button label matches', s1.btn);
   check(s1.status === '', 'no longer shows select on the page hint', s1.status);
   check(s1.crawlAll === true, 'download all posts button exists', s1.crawlAll);
+  check(!!s1.crawlPage && s1.crawlPage.text === 'Download 2 posts on this page', 'current-page button shows dynamic post count', s1.crawlPage);
+  check(!!s1.crawlPage && !/primary/.test(s1.crawlPage.cls), 'current-page button is grey (not primary)', s1.crawlPage && s1.crawlPage.cls);
+  check(s1.pageBelowAll === true, 'current-page button sits below the download-all button', s1.pageBelowAll);
   check(s1.imagesOnly === true, 'images only checkbox exists', s1.imagesOnly);
   check(s1.btnAfterDate === true && s1.crawlAfterDate === true,
     'both download buttons come below the date filter (DOM order)', { page: s1.btnAfterDate, all: s1.crawlAfterDate });
@@ -173,11 +212,28 @@ const ev = async (expr, sid) => {
   check(savedOpts2.folderName === 'Kalina Collection', 'custom folder name written to storage', savedOpts2.folderName);
 
   await ev(`document.getElementById('btnCrawlAll').click()`, sid);
+  await sleep(500);
+  const scanMsg = await ev(`globalThis.__scanMsg || null`, sid);
+  check(!!scanMsg && scanMsg.scope === 'all', 'clicking download-all scans the target scope before downloading', scanMsg);
+  check(!!scanMsg && scanMsg.options && scanMsg.options.folderName === 'Kalina Collection',
+    'scan request carries the custom folder name', scanMsg && scanMsg.options);
+  const sPrev = await snap();
+  check(sPrev.scanVisible === true, 'scan preview panel appears before downloading', sPrev.scanVisible);
+  check(sPrev.scanSummary.includes('2 posts') && sPrev.scanSummary.includes('3 files'), 'scan preview shows post and file totals', sPrev.scanSummary);
+  check(sPrev.scanList.includes('Post One') && sPrev.scanList.includes('01.jpeg'), 'scan preview lists posts and planned files', sPrev.scanList.slice(0, 120));
+  await ev(`document.getElementById('btnScanExport').click()`, sid);
+  await sleep(350);
+  const exportMsg = await ev(`globalThis.__exportMsg || null`, sid);
+  const sExport = await snap();
+  check(!!exportMsg && exportMsg.preview && exportMsg.preview.scanId === 'scan-test', 'export button exports the scanned manifest without downloading', !!exportMsg);
+  check(sExport.scanHint.includes('pawchive-download-list-test.json'), 'export result is shown in the preview panel', sExport.scanHint);
+  await ev(`document.getElementById('btnScanConfirm').click()`, sid);
   await sleep(400);
-  const crawlMsg = await ev(`globalThis.__crawlMsg || null`, sid);
-  check(!!crawlMsg && crawlMsg.scope === 'all', 'clicking requests downloading all posts of the author', crawlMsg);
-  check(!!crawlMsg && crawlMsg.options && crawlMsg.options.folderName === 'Kalina Collection',
-    'batch request carries the custom folder name', crawlMsg && crawlMsg.options);
+  const confirmMsg = await ev(`globalThis.__confirmScan || null`, sid);
+  check(!!confirmMsg && confirmMsg.scanId === 'scan-test', 'confirm button starts the confirmed scan only', confirmMsg);
+  const sAfterConfirm = await snap();
+  check(sAfterConfirm.scanVisible === false, 'preview panel closes after confirmation', sAfterConfirm.scanVisible);
+  await ev(`globalThis.__scanMsg = null`, sid);
 
   // Only one-folder checked, images only unchecked: switches are independent and still sent with the request
   await ev(`(() => { const c = document.getElementById('optImagesOnly'); c.checked = false; c.dispatchEvent(new Event('change')); })()`, sid);
@@ -185,10 +241,11 @@ const ev = async (expr, sid) => {
   const s4 = await snap();
   check(s4.sameFolderChecked === true, 'one-folder stays checked after unchecking images only', s4.sameFolderChecked);
   await ev(`document.getElementById('btnCrawlAll').click()`, sid);
-  await sleep(400);
-  const crawlMsgNoImg = await ev(`globalThis.__crawlMsg || null`, sid);
-  check(!!crawlMsgNoImg && crawlMsgNoImg.options.sameFolder === true && crawlMsgNoImg.options.imagesOnly === false,
-    'one-folder is still sent without images only (no longer silently disabled)', crawlMsgNoImg && crawlMsgNoImg.options);
+  await sleep(500);
+  const scanMsgNoImg = await ev(`globalThis.__scanMsg || null`, sid);
+  check(!!scanMsgNoImg && scanMsgNoImg.options.sameFolder === true && scanMsgNoImg.options.imagesOnly === false,
+    'one-folder is still sent without images only (no longer silently disabled)', scanMsgNoImg && scanMsgNoImg.options);
+  await ev(`globalThis.__scanMsg = null`, sid);
 
   // Custom naming rules: toggle -> template inputs + placeholder chips + live preview; mutually exclusive with one-folder
   await ev(`(() => { const c = document.getElementById('optNaming'); c.checked = true; c.dispatchEvent(new Event('change')); })()`, sid);
@@ -226,11 +283,20 @@ const ev = async (expr, sid) => {
     && namingOpts.fileTemplate === '{date}_{index}', 'templates written to storage', namingOpts);
 
   await ev(`document.getElementById('btnCrawlAll').click()`, sid);
-  await sleep(400);
-  const crawlMsg2 = await ev(`globalThis.__crawlMsg || null`, sid);
-  check(!!crawlMsg2 && crawlMsg2.options.folderTemplate === '{authorId}/{year}-{month}/{title}'
-    && crawlMsg2.options.fileTemplate === '{date}_{index}' && crawlMsg2.options.naming === true,
-    'batch request carries naming templates', crawlMsg2 && crawlMsg2.options);
+  await sleep(500);
+  const scanMsg2 = await ev(`globalThis.__scanMsg || null`, sid);
+  check(!!scanMsg2 && scanMsg2.options.folderTemplate === '{authorId}/{year}-{month}/{title}'
+    && scanMsg2.options.fileTemplate === '{date}_{index}' && scanMsg2.options.naming === true,
+    'scan request carries naming templates', scanMsg2 && scanMsg2.options);
+  await ev(`globalThis.__scanMsg = null`, sid);
+  await ev(`(() => { const f = document.getElementById('cFrom'); f.value = '2026-01-02'; f.dispatchEvent(new Event('change')); })()`, sid);
+  await sleep(250);
+  const sDate = await snap();
+  check(sDate.crawlPage && sDate.crawlPage.text === 'Download 1 post on this page', 'current-page button count follows the date filter', sDate.crawlPage);
+  await ev(`document.getElementById('btnCrawlPage').click()`, sid);
+  await sleep(500);
+  const pageMsg = await ev(`globalThis.__scanMsg || null`, sid);
+  check(!!pageMsg && pageMsg.scope === 'page' && pageMsg.dateFrom === '2026-01-02', 'current-page button scans only this page with the chosen date', pageMsg && { scope: pageMsg.scope, dateFrom: pageMsg.dateFrom });
 
   await ev(`document.getElementById('btnPageSelect').click()`, sid);
   await sleep(400);

@@ -13,7 +13,11 @@
     cUrl: $('cUrl'), cCount: $('cCount'), cDelay: $('cDelay'), selStatus: $('selStatus'),
     cFrom: $('cFrom'), cTo: $('cTo'), btnPageSelect: $('btnPageSelect'),
     btnCrawlAll: $('btnCrawlAll'),
+    btnCrawlPage: $('btnCrawlPage'),
     btnCrawlCancel: $('btnCrawlCancel'), crawlProgress: $('crawlProgress'),
+    scanBox: $('scanBox'), scanTitle: $('scanTitle'), scanSummary: $('scanSummary'),
+    scanList: $('scanList'), btnScanConfirm: $('btnScanConfirm'), btnScanExport: $('btnScanExport'),
+    btnScanCancel: $('btnScanCancel'), scanHint: $('scanHint'),
     optRename: $('optRename'), pathPreview: $('pathPreview'),
     optNaming: $('optNaming'), namingBox: $('namingBox'), tplFolder: $('tplFolder'), tplFile: $('tplFile'),
     chipsFolder: $('chipsFolder'), chipsFile: $('chipsFile'), tplPreview: $('tplPreview'),
@@ -33,7 +37,7 @@
   // DOM integrity self-check: browsers cache unpacked-extension HTML, so after an update the HTML can still be the old version.
   // When a mismatch is detected, give clear recovery guidance instead of failing silently.
   const REQUIRED_IDS = ['pageKind', 'errorBox', 'optRename', 'optNaming', 'tplFolder', 'tplFile',
-    'cFrom', 'cTo', 'btnPageSelect', 'btnCrawlAll', 'optSkipDone', 'optImagesOnly', 'optSameFolder', 'optFolderName',
+    'cFrom', 'cTo', 'btnPageSelect', 'btnCrawlAll', 'btnCrawlPage', 'scanBox', 'btnScanConfirm', 'btnScanExport', 'btnScanCancel', 'optSkipDone', 'optImagesOnly', 'optSameFolder', 'optFolderName',
     'cardsActions', 'btnDownload', 'dlBox', 'btnResume', 'verText'];
   const missingEls = REQUIRED_IDS.filter((id) => !document.getElementById(id));
   if (missingEls.length) {
@@ -49,6 +53,8 @@
   let tabId = null;
   let crawlActive = false;
   let receivedPosts = 0;
+  let scanPreview = null;
+  let scanBusy = false;
 
   // imagesOnly / sameFolder only apply to author-page batches and in-page selection downloads;
   // single-post downloads ignore both switches (see the btnDownload handler).
@@ -262,6 +268,140 @@
     }
   }
 
+  function inDateRangeLocal(date, from, to) {
+    if (!from && !to) return true;
+    if (!date) return false;
+    if (from && date < from) return false;
+    if (to && date > to) return false;
+    return true;
+  }
+
+  function pageCardsInRange() {
+    if (!scan || scan.kind !== 'cards' || !Array.isArray(scan.cards)) return [];
+    const from = (els.cFrom && els.cFrom.value) || '';
+    const to = (els.cTo && els.cTo.value) || '';
+    return scan.cards.filter((c) => inDateRangeLocal(c.date || '', from, to));
+  }
+
+  function updatePageDownloadButton() {
+    if (!els.btnCrawlPage) return;
+    const n = pageCardsInRange().length;
+    els.btnCrawlPage.textContent = `下载当前页面${n}帖内容`;
+    els.btnCrawlPage.disabled = scanBusy || n === 0;
+  }
+
+  function previewSummaryText(preview) {
+    const t = (preview && preview.totals) || {};
+    const base = (t) => {
+      const base = `共 ${t.posts || 0} 个帖子，${t.files || 0} 个文件（图片 ${t.images || 0}、视频 ${t.videos || 0}、附件 ${t.attachments || 0}、清单 ${t.txt || 0}）`;
+      const extra = [];
+      if (t.skipped) extra.push(`跳过 ${t.skipped} 帖`);
+      if (t.failed) extra.push(`失败 ${t.failed} 帖`);
+      return base + (extra.length ? '，' + extra.join('，') : '');
+    };
+    return base(t);
+  }
+
+  function kindLabel(kind) {
+    if (kind === 'image') return "图片";
+    if (kind === 'video') return "视频";
+    if (kind === 'txt') return "清单";
+    return "附件";
+  }
+
+  function clearScanPreview() {
+    scanPreview = null;
+    if (els.scanList) els.scanList.replaceChildren();
+    show(els.scanBox, false);
+  }
+
+  function renderScanPreview(preview) {
+    scanPreview = preview;
+    show(els.scanBox, true);
+    if (els.scanSummary) els.scanSummary.textContent = previewSummaryText(preview);
+    if (els.scanList) {
+      const nodes = [];
+      (preview.posts || []).forEach((post, i) => {
+        const block = document.createElement('div');
+        block.className = 'scan-post';
+        const title = document.createElement('div');
+        title.className = 'scan-post-title';
+        title.textContent = `${i + 1}. ${post.title || post.url}` + (post.date ? ` (${post.date})` : '');
+        const meta = document.createElement('div');
+        meta.className = 'scan-post-meta';
+        meta.textContent = `${post.total || 0} ${"个文件"} · ${post.url || ''}`;
+        const files = document.createElement('div');
+        files.className = 'scan-files';
+        (post.files || []).forEach((f) => {
+          const row = document.createElement('div');
+          row.className = 'scan-file';
+          row.textContent = `[${kindLabel(f.kind)}] ${f.filename || ''}`;
+          if (f.url && f.kind !== 'txt') {
+            const u = document.createElement('span');
+            u.className = 'scan-url';
+            u.textContent = ' — ' + f.url;
+            row.appendChild(u);
+          }
+          files.appendChild(row);
+        });
+        block.append(title, meta, files);
+        nodes.push(block);
+      });
+      if (!nodes.length) {
+        const empty = document.createElement('div');
+        empty.className = 'scan-empty';
+        empty.textContent = "没有可下载的文件。";
+        nodes.push(empty);
+      }
+      els.scanList.replaceChildren(...nodes);
+    }
+    const totalPosts = (preview.totals && preview.totals.posts) || 0;
+    if (els.btnScanConfirm) els.btnScanConfirm.disabled = totalPosts === 0;
+    if (els.btnScanExport) els.btnScanExport.disabled = false;
+    if (els.scanHint) els.scanHint.textContent = "请确认文件数量和对应内容，确认后才会开始下载。";
+  }
+
+  async function startScan(scope) {
+    if (!tabId || scanBusy) return;
+    const o = getOptions();
+    scanBusy = true;
+    updatePageDownloadButton();
+    els.btnCrawlAll.disabled = true;
+    if (els.btnPageSelect) els.btnPageSelect.disabled = true;
+    clearScanPreview();
+    startCrawlUi("正在扫描要下载的文件…");
+    try {
+      const res = await chrome.tabs.sendMessage(tabId, {
+        type: 'pawchiveScanPlan',
+        scope,
+        maxOffset: (scan && scan.maxOffset) || 0,
+        delay: o.delay,
+        dateFrom: o.dateFrom,
+        dateTo: o.dateTo,
+        skipDone: o.skipDone,
+        options: o
+      });
+      crawlActive = false;
+      show(els.btnCrawlCancel, false);
+      els.btnCrawlCancel.disabled = false;
+      if (!res || !res.ok) {
+        els.crawlProgress.textContent = (res && res.message) || "扫描失败";
+        return;
+      }
+      renderScanPreview(res);
+    } catch (e) {
+      crawlActive = false;
+      show(els.btnCrawlCancel, false);
+      els.btnCrawlCancel.disabled = false;
+      els.crawlProgress.textContent = "扫描失败" + ': ' + ((e && e.message) || e);
+    } finally {
+      scanBusy = false;
+      els.btnCrawlAll.disabled = false;
+      if (els.btnPageSelect) els.btnPageSelect.disabled = false;
+      updatePageDownloadButton();
+    }
+  }
+
   function renderScan() {
     show(els.optBox, true);
     if (scan.kind === 'post') {
@@ -287,7 +427,8 @@
       updateNamingUI();       // the {authorId} value in the naming preview must update as well
       renderSelectionState();
       show(els.cardsBox, true);
-      show(els.cardsActions, true);   // download buttons sit below the date filter
+      show(els.cardsActions, true);
+      updatePageDownloadButton();   // download buttons sit below the date filter
     } else {
       els.pageKind.textContent = '不支持的页面';
       showError('当前页面既不是帖子详情页，也没有帖子列表。请打开 Pawchive 的帖子或作者页面后重试。');
@@ -370,8 +511,8 @@
 
   els.optRename.addEventListener('change', saveOptions);
   if (els.cDelay) els.cDelay.addEventListener('change', saveOptions);
-  if (els.cFrom) els.cFrom.addEventListener('change', saveOptions);
-  if (els.cTo) els.cTo.addEventListener('change', saveOptions);
+  if (els.cFrom) els.cFrom.addEventListener('change', () => { updatePageDownloadButton(); saveOptions(); });
+  if (els.cTo) els.cTo.addEventListener('change', () => { updatePageDownloadButton(); saveOptions(); });
   if (els.optSkipDone) els.optSkipDone.addEventListener('change', saveOptions);
   if (els.optImagesOnly) els.optImagesOnly.addEventListener('change', () => { updateSameFolderUI(); saveOptions(); });
   // The two directory rules are mutually exclusive: enabling one-folder mode disables custom naming and vice versa
@@ -457,36 +598,61 @@
       els.btnPageSelect.disabled = false;
     }
   });
-
-  // List page: batch download all posts of the author (content script handles pagination)
-  els.btnCrawlAll.addEventListener('click', async () => {
-    if (!tabId) return;
-    const o = getOptions();
-    els.btnCrawlAll.disabled = true;
-    startCrawlUi('正在抓取该作者的全部帖子…');
+  // List page: scan the target posts/files first, show the preview, then download after confirmation.
+  els.btnCrawlAll.addEventListener('click', () => startScan('all'));
+  if (els.btnCrawlPage) els.btnCrawlPage.addEventListener('click', () => startScan('page'));
+  if (els.btnScanConfirm) els.btnScanConfirm.addEventListener('click', async () => {
+    if (!scanPreview || !tabId || scanBusy) return;
+    els.btnScanConfirm.disabled = true;
+    const scanId = scanPreview.scanId;
+    startCrawlUi("正在确认下载范围并启动下载…");
     try {
-      const res = await chrome.tabs.sendMessage(tabId, {
-        type: 'pawchiveCrawl',
-        scope: 'all',
-        maxOffset: (scan && scan.maxOffset) || 0,
-        delay: o.delay,
-        dateFrom: o.dateFrom,
-        dateTo: o.dateTo,
-        skipDone: o.skipDone,
-        options: o
-      });
+      const res = await chrome.tabs.sendMessage(tabId, { type: 'pawchiveConfirmScan', scanId });
       if (!res || !res.started) {
         crawlActive = false;
-        els.crawlProgress.textContent = (res && res.message) || '启动失败';
         show(els.btnCrawlCancel, false);
+        els.crawlProgress.textContent = (res && res.message) || "启动失败";
+        els.btnScanConfirm.disabled = false;
+        return;
       }
+      clearScanPreview();
+      crawlActive = true;
+      show(els.btnCrawlCancel, true);
+      els.btnCrawlCancel.disabled = false;
+      els.crawlProgress.textContent = "已确认下载范围，开始下载…";
     } catch (e) {
       crawlActive = false;
-      els.crawlProgress.textContent = '启动失败：' + e.message;
       show(els.btnCrawlCancel, false);
-    } finally {
-      els.btnCrawlAll.disabled = false;
+      els.crawlProgress.textContent = "启动失败" + ': ' + ((e && e.message) || e);
+      els.btnScanConfirm.disabled = false;
     }
+  });
+  if (els.btnScanExport) els.btnScanExport.addEventListener('click', async () => {
+    if (!scanPreview) return;
+    els.btnScanExport.disabled = true;
+    if (els.scanHint) els.scanHint.textContent = "下载清单已导出" + '…';
+    try {
+      const res = await chrome.runtime.sendMessage({ type: 'pawchiveExportManifest', preview: scanPreview });
+      if (els.scanHint) {
+        els.scanHint.textContent = res && res.ok
+          ? "下载清单已导出：" + res.filename
+          : "导出失败：" + ((res && res.error) || '');
+      }
+    } catch (e) {
+      if (els.scanHint) els.scanHint.textContent = "导出失败：" + ((e && e.message) || e);
+    } finally {
+      els.btnScanExport.disabled = false;
+    }
+  });
+  if (els.btnScanCancel) els.btnScanCancel.addEventListener('click', async () => {
+    const scanId = scanPreview ? scanPreview.scanId : '';
+    if (scanId && tabId) {
+      try { await chrome.tabs.sendMessage(tabId, { type: 'pawchiveDiscardScan', scanId }); } catch (e) { /* ignore */ }
+    }
+    clearScanPreview();
+    crawlActive = false;
+    show(els.btnCrawlCancel, false);
+    show(els.crawlProgress, false);
   });
 
   els.btnCrawlCancel.addEventListener('click', async () => {
@@ -541,7 +707,7 @@
         show(els.btnCrawlCancel, false);
         if (tabId) {
           chrome.tabs.sendMessage(tabId, { type: 'pawchiveScan' }).then((s) => {
-            if (s && s.kind === 'cards') { scan = s; renderSelectionState(); }
+            if (s && s.kind === 'cards') { scan = s; renderSelectionState(); updatePageDownloadButton(); }
           }).catch(() => {});
         }
       }
@@ -560,6 +726,9 @@
       case 'postError': return `[帖子] 失败：${msg.url} (${msg.message})`;
       case 'postQueued': return `[帖子] ${msg.index}/${msg.total}：已入队 ${msg.jobs} 个文件`;
       case 'postWait': return `[下载] 第 ${msg.index}/${msg.total} 帖：剩余 ${msg.pending} 个（完成 ${msg.done}${msg.failed ? `，失败 ${msg.failed}` : ''}）`;
+      case 'scan': return `[扫描] 第 ${msg.index}/${msg.total} 帖：${msg.url}`;
+      case 'scanPost': return `[扫描] 第 ${msg.index}/${msg.total} 帖：${msg.jobs} 个文件`;
+      case 'scanned': return `[扫描完成] ${msg.posts} 帖，${msg.files} 个文件`;
       case 'listed': return `[列表] 已加载 ${msg.count} 个帖子`;
       case 'done': {
         const parts = [`[完成] 成功 ${msg.posts} 帖`];

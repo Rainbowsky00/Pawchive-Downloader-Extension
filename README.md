@@ -10,6 +10,7 @@ reliable filenames even when other download extensions are installed.
 | Document | What it covers |
 |---|---|
 | [Custom download modules](docs/custom-download-guide.md) | Every download switch explained — images only, one folder for all images, rename files, custom naming rules, per-post delay, date filter — plus priority rules, combination examples and FAQ |
+| [Release notes v1.9.5](docs/RELEASE_NOTES_v1.9.5.md) | Full 1.9.5 change list — scan-and-confirm batches, current-page batch button, exportable download manifest |
 | [Release notes v1.9.0](docs/RELEASE_NOTES_v1.9.0.md) | Full 1.9.0 change list — incremental downloads, failed-item retry, clean bilingual language packs |
 | [Release notes v1.8.1](docs/RELEASE_NOTES_v1.8.1.md) | Full 1.8.1 change list |
 | [Release notes v1.8.0](docs/RELEASE_NOTES_v1.8.0.md) | Full 1.8.0 change list |
@@ -43,13 +44,20 @@ reliable filenames even when other download extensions are installed.
   this page / all pages / clear / start / stop. Tick exactly the posts you want while seeing
   their covers, titles and dates in place.
 - **Whole-author batch** — **Download all posts of this author** walks every pagination page.
-  Tick **Images only** to skip videos, attachments and links.txt; tick
-  **Put all images in one folder** (independent switch, no need for Images only) to collect a
-  whole author in a single directory with `date-postId-index` filenames, so posts never
-  overwrite each other. The folder is named after the author ID (`patreon-kalina/`) unless you
-  type your own name in the **Folder name** field. Both switches apply to author-page batches
-  and the in-page picker, not to **Download this post**. Both buttons sit right below the
-  publish-date filter, so you can filter by date and start the download in one place.
+  Right below it, a grey **Download N posts on this page** button downloads only the posts
+  currently listed on the page (its count follows the publish-date filter). Tick **Images only**
+  to skip videos, attachments and links.txt; tick **Put all images in one folder** (independent
+  switch, no need for Images only) to collect a whole author in a single directory with
+  `date-postId-index` filenames, so posts never overwrite each other. The folder is named after
+  the author ID (`patreon-kalina/`) unless you type your own name in the **Folder name** field.
+  Both switches apply to author-page batches and the in-page picker, not to **Download this post**.
+  Both batch buttons sit right below the publish-date filter, so you can filter by date and start
+  the download in one place.
+- **Scan before download, or export the list** — no batch starts immediately. The extension first
+  scans the selected scope and shows the post count, file totals by type, and every planned file
+  path. From the preview you can **Confirm and start**, **Export download list** (a JSON manifest
+  with posts, files and URLs, saved as `pawchive-download-list-<authorId>-<timestamp>.json`), or
+  cancel without downloading anything.
 - **One post at a time** — each post is fetched, downloaded and finished before the next
   post is started, so downloads begin immediately instead of waiting for every link to
   be collected first.
@@ -154,7 +162,7 @@ allowed to access and archive, and respect the rights of the original creators.
 ## Development
 
 ```bash
-# Offline unit tests (filename/queue logic, 77 checks)
+# Offline unit tests (filename/queue/plan/manifest logic, 93 checks)
 node test_background.js
 
 # Browser probes (load the unpacked extension via CDP, Edge/Chrome)

@@ -1073,36 +1073,33 @@ function buildTxt(payload) {
   return L.join('\r\n') + '\r\n';
 }
 
-/* ---------------- Enqueue one post ---------------- */
+/* ---------------- Enqueue / plan one post ---------------- */
 
-// Same date+title but different post -> append [postId] suffix so files do not mix
-function resolveFolder(baseFolder, postId) {
+// Same date+title but different post -> append [postId] suffix so files do not mix.
+// dryRun=true only looks at existing owners so preview planning never mutates queue state.
+function resolveFolder(baseFolder, postId, dryRun) {
   const pid = String(postId || '');
   if (!pid) return baseFolder;
   const owner = folderOwner[baseFolder];
   if (!owner || owner === pid) {
-    if (!owner) { folderOwner[baseFolder] = pid; scheduleFolderPersist(); }
+    if (!owner && !dryRun) { folderOwner[baseFolder] = pid; scheduleFolderPersist(); }
     return baseFolder;
   }
   for (let k = 1; k < 50; k++) {
     const cand = `${baseFolder} [${pid}${k > 1 ? '-' + k : ''}]`;
     const o2 = folderOwner[cand];
     if (!o2 || o2 === pid) {
-      if (!o2) { folderOwner[cand] = pid; scheduleFolderPersist(); }
+      if (!o2 && !dryRun) { folderOwner[cand] = pid; scheduleFolderPersist(); }
       return cand;
     }
   }
   return `${baseFolder} [${pid}]`;
 }
 
-function enqueuePost(payload, options, session) {
-  if (!payload || payload.kind !== 'post') return { error: T('无效的帖子数据', 'Invalid post data') };
-  // Late posts from a stopped crawl session are always rejected; never restart the download
-  if (session && blockedSessions.has(session)) {
-    return { ok: false, stopped: true, error: T('已停止下载', 'Stopped') };
-  }
-  // Any new enqueue action (new session / popup single post) = explicit download intent, clear the stop latch
-  if (state.stopped) clearStopLatch();
+// Build the exact job list for one post without touching the download queue.
+// mutateFolders=true is used when actually enqueueing so folder conflict resolution is preserved.
+function buildPostPlan(payload, options, mutateFolders) {
+  if (!payload || payload.kind !== 'post') return { ok: false, error: T('无效的帖子数据', 'Invalid post data') };
   const opts = options || lastOptions || {};
   const rename = opts.rename !== false;            // Rename enabled by default
   const root = opts.root || '';
@@ -1136,26 +1133,16 @@ function enqueuePost(payload, options, session) {
       if (expanded) {
         const full = joinPath([root, expanded]);
         // Template lacks post-distinguishing placeholders -> different posts would share a folder; append [postId] automatically
-        return TPL_POST_RE.test(folderTpl) ? full : resolveFolder(full, payload.postId);
+        return TPL_POST_RE.test(folderTpl) ? full : resolveFolder(full, payload.postId, !mutateFolders);
       }
     }
-    return resolveFolder(baseFolder, payload.postId);
+    return resolveFolder(baseFolder, payload.postId, !mutateFolders);
   })();
 
   // Images from different posts in the same folder collide (1.jpeg / 2.jpeg); add a "date-postId" prefix to keep names unique
   // (Applied in default naming and in one-folder mode when the template has no post-distinguishing placeholder)
   const postPrefix = [(payload.date || ''), String(payload.postId || '')].filter(Boolean).join('-') + '-';
   const usePostPrefix = sameFolder && (!fileTpl || !TPL_POST_RE.test(fileTpl));
-  // One key per post, so the content script can wait for this post to finish before fetching the next
-  const postKey = 'p' + (++postSeq) + '-' + (payload.postId || 'x') + '-' + Date.now().toString(36);
-  // Metadata used to remember fully downloaded posts per author (incremental downloads).
-  const postMeta = {
-    authorKey: authorRecordKey(payload, opts),
-    url: normalizePostUrl(payload.pageUrl),
-    postId: String(payload.postId || ''),
-    date: payload.date || '',
-    full: !imagesOnly
-  };
 
   // Unified media order: Files area order (images+videos mixed) + inline videos from the body
   let ordered = Array.isArray(payload.media) && payload.media.length
@@ -1173,8 +1160,8 @@ function enqueuePost(payload, options, session) {
   // Images only: drop videos and attachments (kind=file), and do not generate links.txt
   if (imagesOnly) ordered = ordered.filter((m) => m && m.kind === 'image');
 
-  let added = 0;
-  const counts = { image: 0, video: 0, file: 0 };
+  const jobs = [];
+  const counts = { image: 0, video: 0, file: 0, txt: 0 };
   // Numbering applies only to images/videos; attachments (kind=file) always keep their original filename
   const numberedTotal = ordered.filter((m) => m && m.kind !== 'file').length;
   let numberedIdx = 0;
@@ -1185,9 +1172,8 @@ function enqueuePost(payload, options, session) {
     if (kind === 'file') {
       // Attachments keep their original filename (no image numbering applied)
       const base = m.filename || urlBasename(m.url) || `attachment-${i + 1}`;
-      if (enqueueJob({ url: m.url, filename: `${folder}/${sanitizeFilename(base, `attachment-${i + 1}`, ext)}`, kind, postKey, postMeta })) {
-        added++; counts.file++;
-      }
+      jobs.push({ url: m.url, filename: `${folder}/${sanitizeFilename(base, `attachment-${i + 1}`, ext)}`, kind });
+      counts.file++;
       return;
     }
     if (rename || fileTpl) {
@@ -1201,15 +1187,17 @@ function enqueuePost(payload, options, session) {
         let name = tidyName(sanitizeText(raw, 150)) || idx;
         if (!/\{ext\}/.test(fileTpl) || !/\.[A-Za-z0-9]{1,6}$/.test(name)) name = `${name}.${ext}`;
         const prefix = usePostPrefix ? postPrefix : '';
-        if (enqueueJob({ url: m.url, filename: `${folder}/${prefix}${name}`, kind, postKey, postMeta })) { added++; counts[kind]++; }
+        jobs.push({ url: m.url, filename: `${folder}/${prefix}${name}`, kind });
       } else {
         // Unified numbering: 1 / 01 / 001 (extension kept); no original filenames appear in the folder
-        if (enqueueJob({ url: m.url, filename: `${folder}/${usePostPrefix ? postPrefix : ''}${idx}.${ext}`, kind, postKey, postMeta })) { added++; counts[kind]++; }
+        jobs.push({ url: m.url, filename: `${folder}/${usePostPrefix ? postPrefix : ''}${idx}.${ext}`, kind });
       }
+      counts[kind]++;
     } else {
       const base = m.filename || urlBasename(m.url) || `file-${i + 1}`;
       const prefix = usePostPrefix ? postPrefix : '';
-      if (enqueueJob({ url: m.url, filename: `${folder}/${prefix}${sanitizeFilename(base, `file-${i + 1}`, ext)}`, kind, postKey, postMeta })) { added++; counts[kind]++; }
+      jobs.push({ url: m.url, filename: `${folder}/${prefix}${sanitizeFilename(base, `file-${i + 1}`, ext)}`, kind });
+      counts[kind]++;
     }
   });
 
@@ -1219,16 +1207,77 @@ function enqueuePost(payload, options, session) {
       || (links.attach && links.attach.length) || (payload.attach && payload.attach.length))) {
     const txt = buildTxt(payload);
     const b64 = bytesToBase64(new TextEncoder().encode(txt));
-    if (enqueueJob({
+    jobs.push({
       kind: 'txt',
       b64,
       mime: 'text/plain',
       dataUrl: 'data:text/plain;charset=utf-8,' + encodeURIComponent(txt),   // Fallback
       // In one-folder mode all links.txt files share one level, distinguished by the "date-postId-" prefix
-      filename: `${folder}/${sameFolder ? postPrefix : ''}links.txt`,
-      postKey,
-      postMeta
-    })) added++;
+      filename: `${folder}/${sameFolder ? postPrefix : ''}links.txt`
+    });
+    counts.txt++;
+  }
+
+  return {
+    ok: true,
+    folder,
+    jobs,
+    images: counts.image,
+    videos: counts.video,
+    files: counts.file,
+    txt: counts.txt,
+    total: jobs.length
+  };
+}
+
+// Non-mutating preview used by the pre-download confirmation step.
+function planPost(payload, options) {
+  const plan = buildPostPlan(payload, options, false);
+  if (!plan.ok) return plan;
+  return {
+    ok: true,
+    folder: plan.folder,
+    images: plan.images,
+    videos: plan.videos,
+    files: plan.files,
+    txt: plan.txt,
+    jobs: plan.total,
+    planned: plan.jobs.map((j) => ({ kind: j.kind, filename: j.filename, url: j.url || '' }))
+  };
+}
+
+function enqueuePost(payload, options, session) {
+  if (!payload || payload.kind !== 'post') return { error: T('无效的帖子数据', 'Invalid post data') };
+  // Late posts from a stopped crawl session are always rejected; never restart the download
+  if (session && blockedSessions.has(session)) {
+    return { ok: false, stopped: true, error: T('已停止下载', 'Stopped') };
+  }
+  // Any new enqueue action (new session / popup single post) = explicit download intent, clear the stop latch
+  if (state.stopped) clearStopLatch();
+  const opts = options || lastOptions || {};
+  const plan = buildPostPlan(payload, opts, true);
+  if (!plan.ok) return plan;
+  const folder = plan.folder;
+  // One key per post, so the content script can wait for this post to finish before fetching the next
+  const postKey = 'p' + (++postSeq) + '-' + (payload.postId || 'x') + '-' + Date.now().toString(36);
+  // Metadata used to remember fully downloaded posts per author (incremental downloads).
+  const postMeta = {
+    authorKey: authorRecordKey(payload, opts),
+    url: normalizePostUrl(payload.pageUrl),
+    postId: String(payload.postId || ''),
+    date: payload.date || '',
+    full: !opts.imagesOnly
+  };
+
+  let added = 0;
+  const counts = { image: 0, video: 0, file: 0 };
+  for (const job of plan.jobs) {
+    if (enqueueJob(Object.assign({}, job, { postKey, postMeta }))) {
+      added++;
+      if (job.kind === 'file') counts.file++;
+      else if (job.kind === 'video') counts.video++;
+      else if (job.kind === 'image') counts.image++;
+    }
   }
 
   trackPost(postKey, added, added > 0 ? postMeta : null);
@@ -1376,6 +1425,109 @@ chrome.windows.onRemoved.addListener((wid) => {
   if (wid === monitorWindowId) monitorWindowId = null;
 });
 
+/* ---------------- Download list manifest export ---------------- */
+
+function manifestTimestamp(ms) {
+  const d = new Date(ms || Date.now());
+  const two = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + two(d.getMonth() + 1) + two(d.getDate()) + '-' + two(d.getHours()) + two(d.getMinutes()) + two(d.getSeconds());
+}
+
+function buildDownloadManifest(preview) {
+  const p = preview || {};
+  const authorId = sanitizeText(p.authorId || 'posts', 60) || 'posts';
+  const createdAt = p.createdAt || Date.now();
+  const opts = p.options || {};
+  const totals = Object.assign({ posts: 0, files: 0, images: 0, videos: 0, attachments: 0, txt: 0, skipped: 0, failed: 0 }, p.totals || {});
+  let version = '';
+  try { version = chrome.runtime.getManifest().version || ''; } catch (e) { /* ignore */ }
+  const manifest = {
+    generator: 'Pawchive Downloader',
+    version,
+    exportedAt: new Date().toISOString(),
+    scanId: p.scanId || '',
+    scope: p.scope || 'all',
+    authorId: p.authorId || '',
+    author: p.author || '',
+    options: {
+      dateFrom: opts.dateFrom || '',
+      dateTo: opts.dateTo || '',
+      skipDone: opts.skipDone !== false,
+      imagesOnly: !!opts.imagesOnly,
+      sameFolder: !!opts.sameFolder,
+      folderName: opts.folderName || '',
+      naming: !!opts.naming,
+      folderTemplate: opts.folderTemplate || '',
+      fileTemplate: opts.fileTemplate || '',
+      delay: Number.isFinite(opts.delay) ? opts.delay : 800
+    },
+    summary: {
+      posts: totals.posts || 0,
+      files: totals.files || 0,
+      images: totals.images || 0,
+      videos: totals.videos || 0,
+      attachments: totals.attachments || 0,
+      textFiles: totals.txt || 0,
+      skipped: totals.skipped || 0,
+      failed: totals.failed || 0
+    },
+    posts: (p.posts || []).map((post, i) => ({
+      index: i + 1,
+      url: post.url || '',
+      title: post.title || '',
+      date: post.date || '',
+      folder: post.folder || '',
+      fileCount: post.total || 0,
+      files: (post.files || []).map((f) => ({
+        kind: f.kind || '',
+        filename: f.filename || '',
+        url: f.url || ''
+      }))
+    }))
+  };
+  const filename = `pawchive-download-list-${authorId}-${manifestTimestamp(createdAt)}.json`;
+  return { filename, text: JSON.stringify(manifest, null, 2) + '\n', manifest };
+}
+
+function saveTextFile(filename, text) {
+  const bytes = new TextEncoder().encode(text);
+  const b64 = bytesToBase64(bytes);
+  // Prefer the offscreen Blob path for large manifests; fall back to a data: URL when offscreen is unavailable
+  return Promise.resolve()
+    .then(() => saveViaOffscreen(b64, 'application/json', filename))
+    .then((res) => {
+      if (res && (!res.unavailable || res.ok)) return res;
+      return saveViaDataUrl(filename, b64);
+    })
+    .catch(() => saveViaDataUrl(filename, b64));
+}
+
+function saveViaDataUrl(filename, b64) {
+  const url = 'data:application/json;base64,' + b64;
+  return new Promise((resolve) => {
+    try {
+      rememberFilename(url, filename);
+      chrome.downloads.download({
+        url, filename, conflictAction: 'uniquify', saveAs: false
+      }, (id) => {
+        if (chrome.runtime.lastError || id === undefined) {
+          forgetFilename(url, filename);
+          resolve({ ok: false, error: (chrome.runtime.lastError && chrome.runtime.lastError.message) || T('导出失败', 'export failed') });
+          return;
+        }
+        resolve({ ok: true, id, filename });
+      });
+    } catch (e) {
+      resolve({ ok: false, error: String((e && e.message) || e) });
+    }
+  });
+}
+
+function saveManifestFile(preview) {
+  const out = buildDownloadManifest(preview);
+  return saveTextFile(out.filename, out.text).then((res) => Object.assign({}, res, { filename: out.filename }));
+}
+
 /* ---------------- Message entry points ---------------- */
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -1391,6 +1543,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.session) lastSession = msg.session;   // Remember the current crawl session (used to block late posts on stop)
     sendResponse(enqueuePost(msg.payload, msg.options || lastOptions, msg.session || ''));
     return;
+  }
+  if (msg.type === 'pawchivePlanPost') {
+    sendResponse(planPost(msg.payload, msg.options || lastOptions));
+    return;
+  }
+  if (msg.type === 'pawchiveExportManifest') {
+    saveManifestFile(msg.preview).then(sendResponse);
+    return true;
   }
   if (msg.type === 'pawchivePauseQueue') { sendResponse(doPauseQueue()); return; }
   if (msg.type === 'pwDownloadBlobUrl') {
@@ -1417,6 +1577,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 // For tests / debugging (SW isolated world, never exposed to pages)
 globalThis.__pawchiveBg = {
   enqueue: enqueuePost,
+  plan: planPost,
+  buildManifest: buildDownloadManifest,
   pause: doPauseQueue,
   resume: doResumeQueue,
   stop: doStopQueue,

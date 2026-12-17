@@ -188,28 +188,73 @@ const walk = (d, p = '') => {
     }
     return d;
   }
+  async function waitModal() {
+    for (let i = 0; i < 40; i++) {
+      await sleep(300);
+      const m = await ev(`(() => {
+        const box = document.querySelector('.pwdl-modal-box');
+        if (!box) return null;
+        const btns = Array.from(box.querySelectorAll('button')).map((b) => ({ text: b.textContent, disabled: b.disabled }));
+        const confirm = box.querySelector('button.primary');
+        return {
+          summary: (box.querySelector('.pwdl-modal-summary') || {}).textContent || '',
+          list: (box.querySelector('.pwdl-modal-list') || {}).textContent || '',
+          btns,
+          confirmDisabled: confirm ? confirm.disabled : true
+        };
+      })()`, gsid);
+      if (m) return m;
+    }
+    return null;
+  }
+  async function clickModalButton(selector) {
+    return ev(`(() => { const b = document.querySelector('.pwdl-modal-box ${selector}'); if (!b) return { err: 'no button' }; b.click(); return { clicked: true }; })()`, gsid);
+  }
 
-  // Run 1: normal download, records every finished post for this author
+  // Run 1: scan first, preview files, export manifest, then confirm download
   log('start download (run 1)', JSON.stringify(await clickStart()));
+  const modal1 = await waitModal();
+  log('run 1 modal', JSON.stringify(modal1));
+  const modalOk1 = !!modal1 && modal1.summary.includes('3') && modal1.list.includes('Post One')
+    && modal1.list.includes('Local-Author') && !modal1.confirmDisabled && modal1.btns.length === 3;
+  let manifest = null;
+  if (modal1) {
+    await clickModalButton('.pwdl-btn:not(.primary)');
+    for (let i = 0; i < 20; i++) {
+      await sleep(300);
+      const jf = walk(DL).find((f) => /^pawchive-download-list-.*\.json$/.test(f));
+      if (jf) { manifest = JSON.parse(fs.readFileSync(path.join(DL, jf), 'utf8')); break; }
+    }
+    log('run 1 exported manifest', JSON.stringify(manifest && manifest.summary));
+  }
+  const manifestOk = !!manifest && manifest.summary.posts === 3 && manifest.summary.files === 6
+    && manifest.posts.length === 3 && manifest.posts[0].files.length === 2;
+  if (modal1) await clickModalButton('.pwdl-btn.primary');
   const done1 = await waitDone();
   await sleep(1200);
   const files1 = walk(DL);
   log('run 1 result', JSON.stringify({ done1, files: files1 }));
-  const ok1 = !!done1 && done1.posts === 3 && done1.skipped === 0 && files1.length === 6;
+  const ok1 = !!done1 && done1.posts === 3 && done1.skipped === 0
+    && files1.filter((f) => f.endsWith('.jpg')).length === 6 && modalOk1 && manifestOk;
 
   // Run 2: incremental mode should skip all 3 recorded posts without refetching them
   await ev(`(() => { globalThis.__msgs = []; return true; })()`, psid);
   await sleep(300);
   log('start download (run 2)', JSON.stringify(await clickStart()));
-  const done2 = await waitDone();
-  await sleep(800);
+  const modal2 = await waitModal();
+  log('run 2 modal', JSON.stringify(modal2));
+  if (modal2) {
+    await ev(`(() => { const bs = document.querySelectorAll('.pwdl-modal-box button'); if (bs.length) bs[bs.length - 1].click(); return true; })()`, gsid);
+  }
+  await sleep(1200);
   const msgs2 = await ev(`globalThis.__msgs.slice()`, psid);
   const skipMsgs = msgs2.filter((m) => m.phase === 'skip' && m.already === true);
   const postRequests = msgs2.filter((m) => m.phase === 'post');
+  const scanned2 = msgs2.find((m) => m.phase === 'scanned') || null;
   const files2 = walk(DL);
-  log('run 2 result', JSON.stringify({ done2, skippedMsgs: skipMsgs.length, postRequests: postRequests.length, files: files2 }));
-  const ok2 = !!done2 && done2.posts === 0 && done2.skipped === 3 && skipMsgs.length === 3 && postRequests.length === 0
-    && JSON.stringify(files2) === JSON.stringify(files1);
+  log('run 2 result', JSON.stringify({ scanned2, skippedMsgs: skipMsgs.length, postRequests: postRequests.length, files: files2 }));
+  const ok2 = !!modal2 && modal2.confirmDisabled === true && !!scanned2 && scanned2.posts === 0 && scanned2.skipped === 3
+    && skipMsgs.length === 3 && postRequests.length === 0 && JSON.stringify(files2) === JSON.stringify(files1);
   log(ok1 && ok2 ? '✓ incremental skip works end to end' : '!! incremental skip verification failed');
 
   try { await send('Browser.close'); } catch { /* ignore */ }
@@ -218,3 +263,6 @@ const walk = (d, p = '') => {
   server.close();
   process.exit(ok1 && ok2 ? 0 : 2);
 })().catch((e) => { console.error('FAIL', e.message); try { child.kill(); } catch { /* ignore */ } server.close(); process.exit(1); });
+
+
+
