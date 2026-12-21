@@ -582,6 +582,7 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   await drain();
   const stFail = globalThis.__pawchiveBg.getState();
   eq(stFail.failedCount, 1, 'failed job is exposed via failedCount');
+  eq((memStorage.data.pawchiveFailedJobs || []).length, 1, 'failed jobs are persisted to storage');
   eq(stFail.failedJobs.length, 1, 'failedJobs exposes the failed item');
   eq(/1\.jpg$/.test(stFail.failedJobs[0].filename), true, 'failed item carries the target filename');
   eq(String(stFail.failedJobs[0].error || '').length > 0, true, 'failed item carries the error reason');
@@ -594,6 +595,7 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   const stAfterRetry = globalThis.__pawchiveBg.getState();
   eq(stAfterRetry.doneCount, doneBeforeRetry + 1, 'retried job completes');
   eq(stAfterRetry.failedCount, 0, 'failed list clears after retry');
+  eq((memStorage.data.pawchiveFailedJobs || []).length, 0, 'persisted failed list clears after retry');
 
   /* 20. v1.9.5 dry-run planning leaves queue/folders untouched and matches real enqueue naming */
   clearDone();

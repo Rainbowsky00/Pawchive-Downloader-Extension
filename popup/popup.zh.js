@@ -441,8 +441,8 @@
   let lastItemsJson = '';
 
   function renderDlState(st) {
-    const failedCount = st.failedCount != null ? st.failedCount : ((st.failedJobs || []).length);
-    if (st.items.length === 0 && !st.running && !st.paused && failedCount === 0) { show(els.dlBox, false); return; }
+    const failedCount = Math.max(Number(st.failedCount) || 0, ((st.failedJobs || []).length));
+    if ((st.items || []).length === 0 && !st.running && !st.paused && failedCount === 0) { show(els.dlBox, false); return; }
     show(els.dlBox, true);
     // Active tasks (downloading)
     const act = st.active || [];
@@ -662,8 +662,13 @@
   if (els.btnRetryFailed) els.btnRetryFailed.addEventListener('click', async () => {
     els.btnRetryFailed.disabled = true;
     lastItemsJson = '';
-    try { await chrome.runtime.sendMessage({ type: 'pawchiveRetryFailed' }); } catch (e) { /* ignore */ }
-    els.btnRetryFailed.disabled = false;
+    try {
+      await chrome.runtime.sendMessage({ type: 'pawchiveRetryFailed' });
+      const st = await chrome.runtime.sendMessage({ type: 'pawchiveGetState' });
+      if (st) renderDlState(st);
+    } catch (e) {
+      els.btnRetryFailed.disabled = false;
+    }
   });
 
   els.btnResume.addEventListener('click', async () => {

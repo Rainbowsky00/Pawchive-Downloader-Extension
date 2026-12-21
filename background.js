@@ -257,6 +257,7 @@ const DONE_KEY = 'pawchiveDlDone';
 const FOLDER_KEY = 'pawchiveFolderOwner';   // folderPath -> postId, prevents different posts from sharing a folder
 const OPTS_KEY = 'pawchiveLastOptions';     // Last used options (fallback)
 const PAUSE_KEY = 'pawchivePaused';         // Pause state: stays paused after SW restart, never auto-resumes
+const FAILED_KEY = 'pawchiveFailedJobs';    // Failed jobs: survive SW restart so Retry failed always works
 const POST_DONE_KEY = 'pawchiveDonePosts';  // authorKey -> { [postUrl]: { postId, date, at, full } }
 const POST_DONE_MAX_PER_AUTHOR = 2000;
 const POST_DONE_MAX_AUTHORS = 200;
@@ -398,6 +399,12 @@ const state = {
 };
 
 const failedJobs = [];
+
+function persistFailedJobs() {
+  const payload = failedJobs.map((f) => ({ job: { ...(f.job || {}) }, filename: f.filename, error: f.error, at: f.at }));
+  chrome.storage.local.set({ [FAILED_KEY]: payload }).catch(() => {});
+}
+
 const DIAG_MAX = 40;
 function pushDiag(entry) {
   entry.t = new Date().toLocaleTimeString();
@@ -456,12 +463,19 @@ function isExpiredJob(job) {
   } catch (e) { return false; }
 }
 
-chrome.storage.local.get([QUEUE_KEY, DONE_KEY, FOLDER_KEY, OPTS_KEY, PAUSE_KEY, POST_DONE_KEY]).then((vals) => {
+chrome.storage.local.get([QUEUE_KEY, DONE_KEY, FOLDER_KEY, OPTS_KEY, PAUSE_KEY, POST_DONE_KEY, FAILED_KEY]).then((vals) => {
   const saved = vals[QUEUE_KEY] || [];
   (vals[DONE_KEY] || []).forEach((u) => doneSet.add(u));
   if (vals[POST_DONE_KEY] && typeof vals[POST_DONE_KEY] === 'object') donePosts = vals[POST_DONE_KEY];
   if (vals[FOLDER_KEY] && typeof vals[FOLDER_KEY] === 'object') folderOwner = vals[FOLDER_KEY];
   if (vals[OPTS_KEY] && typeof vals[OPTS_KEY] === 'object') lastOptions = vals[OPTS_KEY];
+  if (Array.isArray(vals[FAILED_KEY])) {
+    for (const f of vals[FAILED_KEY].slice(-100)) {
+      if (!f || !f.job || !f.filename) continue;
+      failedJobs.push({ job: f.job, filename: f.filename, error: f.error || '', at: f.at || Date.now() });
+    }
+    if (failedJobs.length) state.failed = failedJobs.length;
+  }
   // Pause state persists with the queue: after the SW is recycled it stays paused instead of resuming
   if (vals[PAUSE_KEY] && vals[PAUSE_KEY].paused) {
     state.paused = true;
@@ -971,9 +985,15 @@ async function downloadJob(job) {
         state.sent++; state.failed++;
         settlePost(job, false);
         state.lastError = errMsg || 'download failed';
+        const wasEmpty = failedJobs.length === 0;
         failedJobs.push({ job: { ...job }, filename: job.filename, error: state.lastError, at: Date.now() });
         if (failedJobs.length > 100) failedJobs.shift();
+        persistFailedJobs();
         pushDiag({ type: 'failed', filename: job.filename, error: state.lastError, bytes: activeEntry.received });
+        // Surface the retry UI as soon as a download fails (focus the monitor if it is already open)
+        if (wasEmpty) {
+          try { openMonitor(true); } catch (e) { /* ignore */ }
+        }
         return;
       }
       // Transient error -> retry immediately (no cooldown or backoff wait)
@@ -1313,7 +1333,7 @@ function doResetRecords() {
   donePosts = {};
   if (postDoneTimer) { clearTimeout(postDoneTimer); postDoneTimer = null; }
   postMetaByKey.clear();
-  chrome.storage.local.remove([QUEUE_KEY, DONE_KEY, FOLDER_KEY, PAUSE_KEY, POST_DONE_KEY]).catch(() => {});
+  chrome.storage.local.remove([QUEUE_KEY, DONE_KEY, FOLDER_KEY, PAUSE_KEY, POST_DONE_KEY, FAILED_KEY]).catch(() => {});
   // Also clear this extension's records from the browser download history
   try {
     chrome.downloads.erase({ urlRegex: 'pawchive|^data:' }, () => void chrome.runtime.lastError);
@@ -1323,14 +1343,18 @@ function doResetRecords() {
 
 // Re-queue every failed job (exposed in popup and monitor window).
 function doRetryFailed() {
-  const jobs = failedJobs.map((f) => f.job).filter(Boolean);
-  if (!jobs.length) return { ok: true, retried: 0 };
+  const entries = failedJobs.splice(0, failedJobs.length);
+  const jobs = entries.map((f) => f.job).filter(Boolean);
+  if (!jobs.length) {
+    persistFailedJobs();
+    return { ok: true, retried: 0 };
+  }
   clearStopLatch();
-  failedJobs.length = 0;
   let retried = 0;
   for (const job of jobs) {
     if (enqueueJob({ ...job })) retried++;
   }
+  persistFailedJobs();
   pushDiag({ type: 'action', detail: T(`已重试失败项：${retried} 个任务重新入队`, `Retry failed: ${retried} tasks re-queued`) });
   if (retried) pump();
   return { ok: true, retried };

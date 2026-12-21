@@ -1,6 +1,6 @@
 # Edge Add-ons store listing — Pawchive Downloader
 
-Package to upload: `pawchive-downloader-1.9.6.zip` (manifest at ZIP root).
+Package to upload: `pawchive-downloader-1.9.7.zip` (manifest at ZIP root).
 
 ## Listing (English)
 
@@ -64,7 +64,7 @@ screenshots.
 
 ## Submission checklist
 
-- [ ] Build ZIP: `pawchive-downloader-1.9.6.zip` (run `python build_store_zip.py` in the repository).
+- [ ] Build ZIP: `pawchive-downloader-1.9.7.zip` (run `python build_store_zip.py` in the repository).
 - [ ] Test the ZIP by loading it unpacked in Edge and running one post download.
 - [ ] Confirm the version is `1.8.0` and the package has no `test/`, logs, or local paths.
 - [ ] Host the privacy policy and have the URL ready.

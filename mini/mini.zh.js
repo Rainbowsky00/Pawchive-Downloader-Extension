@@ -167,8 +167,9 @@
 
     // Failed items
     const fails = st.failedJobs || [];
-    els.failCount.textContent = String(st.failedCount != null ? st.failedCount : fails.length);
-    if (els.btnRetryFailed) els.btnRetryFailed.disabled = fails.length === 0;
+    const failedCount = Math.max(Number(st.failedCount) || 0, fails.length);
+    els.failCount.textContent = String(failedCount);
+    if (els.btnRetryFailed) els.btnRetryFailed.disabled = failedCount === 0;
     els.fails.replaceChildren(...fails.slice().reverse().map((f) => {
       const div = document.createElement('div');
       div.className = 'item';

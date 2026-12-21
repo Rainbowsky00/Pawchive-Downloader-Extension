@@ -10,6 +10,7 @@ reliable filenames even when other download extensions are installed.
 | Document | What it covers |
 |---|---|
 | [Custom download modules](docs/custom-download-guide.md) | Every download switch explained — images only, one folder for all images, rename files, custom naming rules, per-post delay, date filter — plus priority rules, combination examples and FAQ |
+| [Release notes v1.9.7](docs/RELEASE_NOTES_v1.9.7.md) | Full 1.9.7 change list — persistent failed-item list, automatic retry prompt and working Retry failed button |
 | [Release notes v1.9.6](docs/RELEASE_NOTES_v1.9.6.md) | Full 1.9.6 change list — removed plugin-side download cooldown, throttle and auto-pause |
 | [Release notes v1.9.5](docs/RELEASE_NOTES_v1.9.5.md) | Full 1.9.5 change list — scan-and-confirm batches, current-page batch button, exportable download manifest |
 | [Release notes v1.9.0](docs/RELEASE_NOTES_v1.9.0.md) | Full 1.9.0 change list — incremental downloads, failed-item retry, clean bilingual language packs |
@@ -81,9 +82,10 @@ reliable filenames even when other download extensions are installed.
   stored per author with a capped history; an images-only run never hides a later full
   download, and **Download this post** always downloads. Turn the switch off to force a
   re-download.
-- **Failed items & retry** — failed tasks keep their filename and error reason. The popup and
-  the monitor window list them and offer a one-click **Retry failed** button that re-queues
-  every failed job.
+- **Failed items & retry** — failed tasks keep their filename and error reason, and the
+  failed-job list is persisted across service-worker restarts. On the first failure the monitor
+  window opens (or is focused) with **Retry failed** highlighted, and the popup shows the failure
+  panel with a one-click **Retry failed** button that immediately re-queues every failed job.
 - **Bilingual UI** — Simplified Chinese (`zh-CN` / `zh-Hans`) for Chinese browsers and English for
   every other locale. Source comments, repository docs and scripts stay English-only.
 
@@ -165,7 +167,7 @@ allowed to access and archive, and respect the rights of the original creators.
 ## Development
 
 ```bash
-# Offline unit tests (filename/queue/plan/manifest logic, 92 checks)
+# Offline unit tests (filename/queue/plan/manifest logic, 94 checks)
 node test_background.js
 
 # Browser probes (load the unpacked extension via CDP, Edge/Chrome)

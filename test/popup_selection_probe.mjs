@@ -100,7 +100,17 @@ const ev = async (expr, sid) => {
     });
     install(chrome.runtime, 'sendMessage', async (msg) => {
       if (msg.type === 'pawchiveExportManifest') { globalThis.__exportMsg = msg; return { ok: true, filename: 'pawchive-download-list-test.json' }; }
-      if (msg.type === 'pawchiveGetState') return null;
+      if (msg.type === 'pawchiveGetState') return globalThis.__fakeState || null;
+      if (msg.type === 'pawchiveRetryFailed') {
+        globalThis.__retryMsg = msg;
+        if (globalThis.__fakeState) {
+          globalThis.__fakeState = Object.assign({}, globalThis.__fakeState, {
+            failed: 0, failedCount: 0, failedJobs: [],
+            items: [{ filename: 'Author/2026-01-01-Post One/1.jpeg', kind: 'image', status: 'retry' }]
+          });
+        }
+        return { ok: true, retried: 1 };
+      }
       return { ok: true };
     });
   })();`;
@@ -123,6 +133,10 @@ const ev = async (expr, sid) => {
     scanSummary: (document.getElementById('scanSummary') || {}).textContent || '',
     scanList: (document.getElementById('scanList') || {}).textContent || '',
     scanHint: (document.getElementById('scanHint') || {}).textContent || '',
+    dlFailedVisible: (() => { const b = document.getElementById('dlFailed'); return !!b && !b.classList.contains('hidden'); })(),
+    retryDisabled: !!(document.getElementById('btnRetryFailed') || {}).disabled,
+    retryCls: (document.getElementById('btnRetryFailed') || {}).className || '',
+    dlFailedText: (document.getElementById('dlFailedText') || {}).textContent || '',
     imagesOnly: !!document.getElementById('optImagesOnly'),
     sameFolderHidden: (document.getElementById('sameFolderField') || {}).className || '',
     sameFolderChecked: !!(document.getElementById('optSameFolder') || {}).checked,
@@ -297,6 +311,25 @@ const ev = async (expr, sid) => {
   await sleep(500);
   const pageMsg = await ev(`globalThis.__scanMsg || null`, sid);
   check(!!pageMsg && pageMsg.scope === 'page' && pageMsg.dateFrom === '2026-01-02', 'current-page button scans only this page with the chosen date', pageMsg && { scope: pageMsg.scope, dateFrom: pageMsg.dateFrom });
+
+  await ev(`globalThis.__fakeState = {
+    items: [{ filename: 'Author/2026-01-01-Post One/1.jpeg', kind: 'image', status: 'failed' }],
+    active: [], nextPending: [], diag: [], queued: 0, sent: 1, completed: 0, failed: 1,
+    interrupted: 0, retried: 0, deduped: 0, running: false, paused: false, pauseReason: '',
+    failedCount: 1, failedJobs: [{ filename: 'Author/2026-01-01-Post One/1.jpeg', error: 'NETWORK_FAILED', at: 1 }],
+    doneCount: 0, downloadedPosts: 0
+  }`, sid);
+  await sleep(700);
+  const sFail = await snap();
+  check(sFail.dlFailedVisible === true, 'failure panel appears automatically when a retryable failure exists', sFail.dlFailedVisible);
+  check(sFail.retryDisabled === false && /primary/.test(sFail.retryCls), 'Retry failed button is enabled and highlighted', { disabled: sFail.retryDisabled, cls: sFail.retryCls });
+  check(sFail.dlFailedText.includes('NETWORK_FAILED'), 'failure panel shows the last download error', sFail.dlFailedText);
+  await ev(`document.getElementById('btnRetryFailed').click()`, sid);
+  await sleep(450);
+  const retryMsg = await ev(`globalThis.__retryMsg || null`, sid);
+  const sRetry = await snap();
+  check(!!retryMsg && retryMsg.type === 'pawchiveRetryFailed', 'Retry failed button sends the retry request', retryMsg);
+  check(sRetry.dlFailedVisible === false, 'failure panel clears once retry starts', sRetry.dlFailedVisible);
 
   await ev(`document.getElementById('btnPageSelect').click()`, sid);
   await sleep(400);
