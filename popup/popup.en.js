@@ -474,7 +474,6 @@
     els.dlSummary.textContent = `Queued ${st.queued} · Sent ${st.sent} · Done ${st.completed}` +
       (st.failed || st.interrupted ? ` · Failed ${st.failed + st.interrupted}` : '') +
       (st.retried ? ` · Retried ${st.retried}` : '') +
-      (st.throttled ? ` · Throttled ${st.throttled}` : '') +
       (st.namingConflict ? ' · ⚠ Filenames overridden by another extension (disable it in Edge, or remove and re-add this extension)' : '');
     const agg = new Map();
     st.items.forEach((it, idx) => agg.set(it.filename, { status: it.status, idx }));

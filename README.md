@@ -10,6 +10,7 @@ reliable filenames even when other download extensions are installed.
 | Document | What it covers |
 |---|---|
 | [Custom download modules](docs/custom-download-guide.md) | Every download switch explained — images only, one folder for all images, rename files, custom naming rules, per-post delay, date filter — plus priority rules, combination examples and FAQ |
+| [Release notes v1.9.6](docs/RELEASE_NOTES_v1.9.6.md) | Full 1.9.6 change list — removed plugin-side download cooldown, throttle and auto-pause |
 | [Release notes v1.9.5](docs/RELEASE_NOTES_v1.9.5.md) | Full 1.9.5 change list — scan-and-confirm batches, current-page batch button, exportable download manifest |
 | [Release notes v1.9.0](docs/RELEASE_NOTES_v1.9.0.md) | Full 1.9.0 change list — incremental downloads, failed-item retry, clean bilingual language packs |
 | [Release notes v1.8.1](docs/RELEASE_NOTES_v1.8.1.md) | Full 1.8.1 change list |
@@ -63,9 +64,11 @@ reliable filenames even when other download extensions are installed.
   be collected first.
 - **Author pages** — select this page or all pages (`?o=` pagination) from the floating
   bar, with per-post delay; the publish-date filter lives in the popup's common options.
-- **Queue controls** — pause / resume / stop, live per-file progress, retries,
-  rate-limit cooldown, and a separate monitor window with diagnostics. **Pause really pauses**:
-  in-flight downloads are cancelled, tasks in retry backoff issue no further requests, and the
+- **Queue controls** — pause / resume / stop, live per-file progress, retries, and a separate
+  monitor window with diagnostics. **No artificial cooldown**: jobs are dispatched immediately
+  (two at a time) and transient errors retry right away without rate-limit pauses or automatic
+  pausing. **Pause really pauses**:
+  in-flight downloads are cancelled, paused tasks issue no further requests, and the
   paused flag is stored with the queue, so a recycled service worker or a browser restart stays
   paused until you press Resume. **Stop means stop**:
   the queue is cleared, in-flight downloads and fallback fetches are aborted, the page-side
@@ -162,7 +165,7 @@ allowed to access and archive, and respect the rights of the original creators.
 ## Development
 
 ```bash
-# Offline unit tests (filename/queue/plan/manifest logic, 93 checks)
+# Offline unit tests (filename/queue/plan/manifest logic, 92 checks)
 node test_background.js
 
 # Browser probes (load the unpacked extension via CDP, Edge/Chrome)
@@ -184,3 +187,4 @@ python build_store_zip.py [dist-dir]
 ## License
 
 [MIT](LICENSE)
+

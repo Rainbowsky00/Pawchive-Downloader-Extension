@@ -32,11 +32,11 @@ const T = (zh, en) => ((globalThis.PawLang && PawLang.isZh) ? zh : en);
   *  - Archive layout: root / author / YYYY-MM-DD-title / numbered files; drive and video links go to links.txt
  *
   * Reliability:
-  *  - Queue concurrency 2 + 3s dispatch interval (site asks <=1 req/s and <=5 active downloads; conservative here)
+  *  - Queue concurrency 2, dispatching jobs immediately (no artificial cooldown or dispatch interval)
   *  - Queue persistence: unfinished tasks resume after SW restart / browser reopen
   *  - uid dedupe for completed files: re-crawling the same author skips finished files
   *  - 15s heartbeat keeps the MV3 SW alive so the queue is not dropped on idle timeout
-  *  - Exponential backoff for transient errors; auto-pause after 10 consecutive failures
+  *  - Transient errors retry immediately (no cooldown, no automatic pause)
  */
 
 /* ---------------- DNR: fix data-plane request headers (avoid hotlink blocks / rate limits) ---------------- */
@@ -388,8 +388,6 @@ const state = {
   completed: 0,
   interrupted: 0,
   retried: 0,
-  throttled: 0,
-  cooldownUntil: 0,
   deduped: 0,
   namingConflict: false, // Another extension overrode this extension's filename suggestion
   lastError: '',
@@ -504,44 +502,13 @@ chrome.storage.local.get([QUEUE_KEY, DONE_KEY, FOLDER_KEY, OPTS_KEY, PAUSE_KEY, 
 
 /* ---------------- Queue and downloads ---------------- */
 
-const CONCURRENCY = 2;    // Site asks <=5 active downloads; use a conservative value
-// Site asks <=1 request/second; 1/s in a row triggered 429 in testing, so 3s is safer
-const BASE_INTERVAL_MS = globalThis.__pwTestFast ? 5 : 3000;
-const MAX_INTERVAL_MS = 12000;
-const COOLDOWN_STEPS = [60e3, 180e3, 300e3];
+const CONCURRENCY = 2;
 const JOB_TIMEOUT_MS = { image: 3 * 60e3, txt: 60e3, video: 20 * 60e3, file: 20 * 60e3 };
 const MAX_ATTEMPTS = 5;
-const PAUSE_AFTER_FAILS = 10;
 
-let dispatchInterval = BASE_INTERVAL_MS;
-let nextSlotAt = 0;
-let consecutiveOk = 0;
-let cooldownIndex = 0;
-let consecutiveJobFailures = 0;
 let pumping = false;
 let heartbeat = null;
-let lastDispatch = 0;
 let controlGen = 0;   // Control generation: incremented on pause/stop/reset so in-flight jobs notice control changes
-
-function noteRateLimited() {
-  consecutiveOk = 0;
-  dispatchInterval = Math.min(MAX_INTERVAL_MS, Math.round(dispatchInterval * 1.5));
-  const cool = COOLDOWN_STEPS[Math.min(cooldownIndex, COOLDOWN_STEPS.length - 1)];
-  cooldownIndex++;
-  nextSlotAt = Math.max(nextSlotAt, Date.now() + cool);
-  state.throttled++;
-  state.cooldownUntil = nextSlotAt;
-}
-
-function noteSuccess() {
-  if (++consecutiveOk >= 15) {
-    consecutiveOk = 0;
-    cooldownIndex = 0;
-    if (dispatchInterval > BASE_INTERVAL_MS) {
-      dispatchInterval = Math.max(BASE_INTERVAL_MS, Math.round(dispatchInterval / 1.3));
-    }
-  }
-}
 
 function enqueueJob(job) {
   if (state.stopped) return false;   // Stopped: do not enqueue any job
@@ -619,11 +586,8 @@ async function pump() {
     if (state.paused || state.stopped) break;
     while (queue.length && inflight.size < CONCURRENCY) {
       if (state.paused || state.stopped) break;
-      const wait = Math.max(nextSlotAt, lastDispatch + dispatchInterval) - Date.now();
-      if (wait > 0) await sleepMs(wait);
       if (!queue.length || state.paused || state.stopped) break;
       const job = queue.shift();
-      lastDispatch = Date.now();
       state.queued = queue.length;
       refreshNextPending();
       schedulePersist();
@@ -635,8 +599,6 @@ async function pump() {
   state.running = false;
   pumping = false;
 }
-
-const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Direct-link download: primary path. Caller checks the authoritative byte count afterwards (0 bytes -> fallback)
 function attemptDownload(job) {
@@ -889,7 +851,7 @@ async function fetchAndSave(job, onProgress) {
 
 const TRANSIENT_ERR_RE = /(NETWORK_|SERVER_UNREACHABLE|SERVER_FORBIDDEN|SERVER_TIMEOUT|SERVER_CONTENT_LENGTH_MISMATCH|SERVER_FAILED|CRASH)/;
 
-// Single job: direct-link primary path + fetch-save fallback + exponential backoff retries for transient errors
+// Single job: direct-link primary path + fetch-save fallback + immediate retries for transient errors
 async function downloadJob(job) {
   const uid = jobUid(job);
   const gen = controlGen;                      // Capture control generation (bumped by pause/stop/reset)
@@ -912,7 +874,7 @@ async function downloadJob(job) {
   let requeued = false;
   try {
     for (let attempt = 1; ; attempt++) {
-      if (state.stopped || state.paused) {     // Stop/pause clicked during backoff: send no more requests
+      if (state.stopped || state.paused) {     // Stop/pause clicked before retry: send no more requests
         if (state.paused && !state.stopped) {
           queue.unshift(job);                  // Pause: put back at queue head, re-downloaded on resume (not a failure)
           state.queued = queue.length;
@@ -984,9 +946,9 @@ async function downloadJob(job) {
 
       if (outcome === 'complete') {
         // Files completed before stop are still counted and marked (they are already on disk)
-        state.sent++; state.completed++; consecutiveJobFailures = 0;
+        state.sent++; state.completed++;
         settlePost(job, true, true);
-        markDone(uid); noteSuccess();
+        markDone(uid);
         pushDiag({ type: 'done', filename: job.filename, bytes: activeEntry.received, via: activeEntry.via || T('直链', 'direct') });
         return;
       }
@@ -1005,7 +967,6 @@ async function downloadJob(job) {
         pushDiag({ type: state.paused ? 'paused' : 'discarded', filename: job.filename });
         return;
       }
-      if (outcome === 'transient') noteRateLimited();
       if (outcome === 'fatal' || attempt >= MAX_ATTEMPTS) {
         state.sent++; state.failed++;
         settlePost(job, false);
@@ -1013,18 +974,11 @@ async function downloadJob(job) {
         failedJobs.push({ job: { ...job }, filename: job.filename, error: state.lastError, at: Date.now() });
         if (failedJobs.length > 100) failedJobs.shift();
         pushDiag({ type: 'failed', filename: job.filename, error: state.lastError, bytes: activeEntry.received });
-        if (++consecutiveJobFailures >= PAUSE_AFTER_FAILS && !state.paused) {
-          // Consecutive failures usually mean site-wide rate limiting: pause the queue (remaining tasks are persisted)
-          state.paused = true;
-          state.pauseReason = state.lastError;
-          schedulePersist();
-        }
         return;
       }
-      // Transient error -> exponential backoff retry
+      // Transient error -> retry immediately (no cooldown or backoff wait)
       state.retried++;
       pushItem({ filename: job.filename, kind: job.kind, status: 'retry' });
-      await sleepMs((2 ** (attempt - 1)) * 10e3);
     }
   } finally {
     const i = state.active.indexOf(activeEntry);
@@ -1316,10 +1270,6 @@ function doResumeQueue() {
   clearStopLatch();          // Resume = clear the stop latch (otherwise new jobs cannot be queued)
   pushDiag({ type: 'action', detail: T('继续下载', 'Resume requested') });
   state.pauseReason = '';
-  consecutiveJobFailures = 0;
-  cooldownIndex = 0;
-  dispatchInterval = BASE_INTERVAL_MS;
-  nextSlotAt = 0;
   chrome.storage.local.remove(PAUSE_KEY).catch(() => {});
   pump();
   return { ok: true, queued: queue.length };
@@ -1356,7 +1306,7 @@ function doResetRecords() {
   cancelCrawl();
   state.queued = 0; state.sent = 0; state.failed = 0;
   state.completed = 0; state.interrupted = 0;
-  state.retried = 0; state.throttled = 0; state.deduped = 0;
+  state.retried = 0; state.deduped = 0;
   state.items.length = 0; state.lastError = '';
   state.paused = false; state.pauseReason = '';
   failedJobs.length = 0;

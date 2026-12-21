@@ -59,9 +59,7 @@
       els.statusLine.textContent = `Paused (${st.pauseReason || 'manual pause'})`;
       els.statusLine.style.color = 'var(--warn)';
     } else if (st.running) {
-      els.statusLine.textContent = st.cooldownUntil > Date.now()
-        ? `Rate-limit cooldown, resuming in ${Math.ceil((st.cooldownUntil - Date.now()) / 1000)}s…`
-        : 'Downloading…';
+      els.statusLine.textContent = 'Downloading…';
       els.statusLine.style.color = '';
     } else {
       els.statusLine.textContent = st.queued > 0 ? 'Waiting' : 'Idle';

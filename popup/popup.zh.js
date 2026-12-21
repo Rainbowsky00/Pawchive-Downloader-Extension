@@ -465,7 +465,7 @@
       }
       if (els.btnRetryFailed) els.btnRetryFailed.disabled = failedCount === 0;
     }
-    // Paused notice (triggered automatically on site rate limits)
+    // Paused notice (manual pause: queue waits for Resume)
     if (st.paused) {
       show(els.dlPaused, true);
       if (els.dlPausedText) els.dlPausedText.textContent = `已暂停：${st.pauseReason || '手动暂停'}。` +
@@ -476,7 +476,6 @@
     els.dlSummary.textContent = `队列 ${st.queued} · 已发送 ${st.sent} · 完成 ${st.completed}` +
       (st.failed || st.interrupted ? ` · 失败 ${st.failed + st.interrupted}` : '') +
       (st.retried ? ` · 重试 ${st.retried}` : '') +
-      (st.throttled ? ` · 限速降档 ${st.throttled}` : '') +
       (st.namingConflict ? ' · ⚠ 文件名被其他扩展改写（Edge 下停用其他下载扩展，或移除并重载本插件）' : '');
     // Aggregate by file (show only the latest status per file to avoid noisy duplicates)
     const agg = new Map();

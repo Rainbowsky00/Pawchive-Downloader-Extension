@@ -120,7 +120,7 @@ globalThis.chrome = {
 
 const src = fs.readFileSync(path.join(__dirname, 'background.js'), 'utf8');
 // Export references inside the same eval (const from indirect eval does not enter the global lexical env)
-(0, eval)(src + '\n;globalThis.__bg = { state, queue, doneSet, postStats };');
+(0, eval)(src + '\n;globalThis.__bg = { state, queue, doneSet, postStats, failedJobs };');
 
 let pass = 0, fail = 0;
 function eq(actual, expected, label) {
@@ -302,28 +302,22 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   await drain();
   eq(globalThis.__pawchiveBg.getState().completed - compBefore, 3, 'all 3 complete after release');
 
-  /* 11.5 Pause: pause during failure retry backoff -> task is re-queued (not failed), completes after resume */
+  /* 11.5 Transient failures retry immediately (no cooldown/backoff) and never auto-pause the queue */
   clearDone();
   captured.length = 0;
   dlState.hold = false;
-  dlState.fireState = 'interrupted';   // every download attempt fails transiently (enters backoff retry)
+  dlState.fireState = 'interrupted';   // every download attempt fails transiently
+  const retriedBefore = globalThis.__pawchiveBg.getState().retried;
+  const failedBefore = globalThis.__pawchiveBg.getState().failed;
   enqueuePost(smallPayload, { rename: false, root: '' });
-  await sleepMsWrap(40);               // wait for the first attempts to fail and enter backoff
-  const pausedRes = globalThis.__pawchiveBg.pause();
   await drain();
   dlState.fireState = null;
-  const stPause = globalThis.__pawchiveBg.getState();
-  console.log('   [pd]', JSON.stringify({ q: stPause.queued, c: stPause.completed, f: stPause.failed, items: stPause.items.map(function(i){ return [i.filename.split('/').pop(), i.status]; }) }));
-  eq(stPause.paused, true, 'paused state is active');
-  eq(stPause.queued > 0, true, 'tasks stay queued after pause (pending)');
-  eq(stPause.failed, 0, 'pause does not count as failure');
-  // Resume (normal completion restored)
-  const resumeBase = stPause.doneCount;
-  globalThis.__pawchiveBg.resume();
-  await drain();
-  const stResume = globalThis.__pawchiveBg.getState();
-  eq(stResume.paused, false, 'resume clears paused state');
-  eq(stResume.doneCount - resumeBase >= 1, true, 'task completes after resume');
+  const stRetry = globalThis.__pawchiveBg.getState();
+  eq(stRetry.paused, false, 'transient failures do not auto-pause the queue');
+  eq(stRetry.failed - failedBefore, 3, 'all failed jobs are reported after immediate retries are exhausted');
+  eq(stRetry.retried - retriedBefore, 12, 'each failed job retries immediately up to the attempt limit');
+  eq(stRetry.cooldownUntil === undefined && stRetry.throttled === undefined, true, 'queue state has no cooldown or throttle fields');
+  globalThis.__bg.failedJobs.length = 0;
 
   /* 12. Stop: clear remaining queue, completed files kept, in-flight downloads finish naturally */
   clearDone();

@@ -59,9 +59,7 @@
       els.statusLine.textContent = `已暂停（${st.pauseReason || '手动暂停'}）`;
       els.statusLine.style.color = 'var(--warn)';
     } else if (st.running) {
-      els.statusLine.textContent = st.cooldownUntil > Date.now()
-        ? `限流冷却中，${Math.ceil((st.cooldownUntil - Date.now()) / 1000)}s 后继续…`
-        : '正在下载…';
+      els.statusLine.textContent = '正在下载…';
       els.statusLine.style.color = '';
     } else {
       els.statusLine.textContent = st.queued > 0 ? '等待中' : '空闲';
