@@ -40,6 +40,7 @@ text are written to a local text file; the extension does not open or upload the
 - `storage` — keep options, queue and deduplication records locally.
 - `offscreen` — create Blob URLs for the fetch-save fallback.
 - `declarativeNetRequest` — add the request headers required by Pawchive data servers.
+- `scripting` — inject the content script into already-open Pawchive tabs after an extension install/update and recover a missing script when the popup scans a tab.
 - Host permission for `pawchive.pw` — read pages and download media.
 
 ## Contact

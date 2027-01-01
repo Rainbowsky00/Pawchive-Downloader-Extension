@@ -790,18 +790,74 @@
 
   if (els.verText) els.verText.textContent = 'v' + chrome.runtime.getManifest().version;
 
+  // Ask the tab for a page scan. If the content script is missing (for example after
+  // installing, updating, or reloading the extension while the tab stayed open),
+  // inject it once on demand and retry instead of reporting a false site error.
+  async function requestPageScan(id) {
+    try {
+      return await chrome.tabs.sendMessage(id, { type: 'pawchiveScan' });
+    } catch (firstError) {
+      if (!chrome.scripting || !chrome.scripting.executeScript) {
+        throw Object.assign(new Error('content script unavailable'), { code: 'not-ready' });
+      }
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: id },
+          files: ['lang.js', 'content/content.js']
+        });
+        if (chrome.scripting.insertCSS) {
+          try {
+            await chrome.scripting.insertCSS({
+              target: { tabId: id },
+              files: ['content/selection.css']
+            });
+          } catch (e) { /* styling is optional for scanning */ }
+        }
+      } catch (injectError) {
+        // Host permission is missing: the active tab is not a pawchive page.
+        throw Object.assign(new Error('not a pawchive page'), { code: 'not-site', cause: injectError });
+      }
+      try {
+        return await chrome.tabs.sendMessage(id, { type: 'pawchiveScan' });
+      } catch (secondError) {
+        throw Object.assign(new Error('content script did not respond'), { code: 'not-ready', cause: secondError });
+      }
+    }
+  }
+
   (async () => {
     try {
       await loadOptions();
     } catch (e) { /* fall back to defaults */ }
+
+    let activeTab = null;
     try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!tab || !tab.id) return showError('No active tab found');
-      tabId = tab.id;
-      scan = await chrome.tabs.sendMessage(tabId, { type: 'pawchiveScan' });
+      [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    } catch (e) {
+      showError('No active tab found');
+      return;
+    }
+    if (!activeTab || !activeTab.id) return showError('No active tab found');
+    tabId = activeTab.id;
+
+    try {
+      scan = await requestPageScan(tabId);
+    } catch (e) {
+      if (e && e.code === 'not-ready') {
+        showError('This page has not loaded the extension script yet (the extension was updated or the page was not refreshed). Refresh the page (F5), then open the extension again. If it still fails, reload the extension on the extensions page.');
+      } else {
+        showError('This extension only works on pawchive.pw. Open a Pawchive post or author page first, then click the extension icon.');
+      }
+      return;
+    }
+    if (!scan) {
+      showError('The page scan returned no result. Refresh the page and try again.');
+      return;
+    }
+    try {
       renderScan();
     } catch (e) {
-      showError('This extension only works on pawchive.pw. Open a Pawchive post or author page first, then click the extension icon.');
+      showError('Could not parse this page: ' + ((e && e.message) || e) + '. Refresh the page and try again.');
     }
   })();
 })();

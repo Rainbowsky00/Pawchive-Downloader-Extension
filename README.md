@@ -10,6 +10,7 @@ reliable filenames even when other download extensions are installed.
 | Document | What it covers |
 |---|---|
 | [Custom download modules](docs/custom-download-guide.md) | Every download switch explained — download types (images / videos / attachments), one folder for all files, rename files, custom naming rules, per-post delay, date filter — plus priority rules, combination examples and FAQ |
+| [Release notes v1.9.9](docs/RELEASE_NOTES_v1.9.9.md) | Full 1.9.9 change list — reliable content-script recovery after extension updates and error containment in popup, content script and background |
 | [Release notes v1.9.8](docs/RELEASE_NOTES_v1.9.8.md) | Full 1.9.8 change list — independent download-type checkboxes for images, videos and attachments |
 | [Release notes v1.9.7](docs/RELEASE_NOTES_v1.9.7.md) | Full 1.9.7 change list — persistent failed-item list, automatic retry prompt and working Retry failed button |
 | [Release notes v1.9.6](docs/RELEASE_NOTES_v1.9.6.md) | Full 1.9.6 change list — removed plugin-side download cooldown, throttle and auto-pause |
@@ -149,6 +150,7 @@ exclusive in the UI (turning one on turns the other off).
 | `storage` | Remember options, the download queue and deduplication records locally. |
 | `offscreen` | Create Blob URLs for the fetch-save fallback. |
 | `declarativeNetRequest` | Set the request headers required by Pawchive data servers (avoids 403/429 on downloads). |
+| `scripting` | Re-inject the content script into already-open Pawchive tabs after an install or update, and recover the popup scan when a tab was opened before the extension loaded. |
 | Host access to `pawchive.pw` | Read post pages and download media from Pawchive. |
 
 No data leaves the browser. See [PRIVACY.md](PRIVACY.md).
@@ -171,7 +173,7 @@ allowed to access and archive, and respect the rights of the original creators.
 ## Development
 
 ```bash
-# Offline unit tests (filename/queue/plan/manifest logic, 108 checks)
+# Offline unit tests (filename/queue/plan/manifest logic, 113 checks)
 node test_background.js
 
 # Browser probes (load the unpacked extension via CDP, Edge/Chrome)
@@ -180,6 +182,7 @@ PW_NOISY=1 node test/sw_download_probe.mjs edge   # with a conflicting extension
 node test/scan_id_probe.mjs <author-url>      # author-ID detection
 node test/local_sequential_probe.mjs          # post picker + per-post pipeline (local fixture)
 node test/popup_selection_probe.mjs           # popup list-page actions, folder-name field, naming rules
+node test/popup_recovery_probe.mjs            # missing content script recovery and real site-error fallback
 node test/same_folder_probe.mjs               # "one folder" batch: single author-level directory
 node test/local_images_probe.mjs              # legacy images-only option: custom folder, naming templates, pause / SW restart
 node test/popup_ids_check.js                  # popup HTML ids vs JS references

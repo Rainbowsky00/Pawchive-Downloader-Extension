@@ -33,10 +33,16 @@ Used only for the fallback save path: when a direct download is rejected by the 
 chrome.storage.local keeps, on the user's device only: UI options (root folder name, rename toggle, per-post delay, date range), the pending download queue, completed-file records used to skip duplicates and resume after a service-worker restart or browser restart, and a small folder-to-post mapping that prevents different posts with the same title from mixing files. Nothing is synced or sent anywhere. "Clear download records" and removing the extension delete this data.
 ```
 
+## scripting justification
+
+```
+Used only on pawchive.pw pages to inject the bundled content script (lang.js and content/content.js) plus the selection stylesheet into an already-open tab when the extension is installed, updated or reloaded, or when the popup opens on a tab whose content script is not running yet. The injected files are part of the extension package and run only on Pawchive hosts; the permission is not used on any other site.
+```
+
 ## Host permissions justification
 
 ```
-Host access is limited to pawchive.pw and its subdomains (https://pawchive.pw/* and https://*.pawchive.pw/*). The content script reads post pages and author post lists to find the original file links, video links and cloud-drive links in the post body (the single purpose). Paginated author lists are fetched from the same origin to enumerate all posts. Media files are served from Pawchive data subdomains (n*.pawchive.pw, t*.pawchive.pw); the host permission is required so the declarativeNetRequest header rule and the download requests can apply to them. No other hosts are accessed. Cloud-drive links found in posts are only written to a local links.txt file; the extension never opens or transmits them.
+Host access is limited to pawchive.pw and its subdomains (https://pawchive.pw/*, https://*.pawchive.pw/*, http://pawchive.pw/* and http://*.pawchive.pw/*). The content script reads post pages and author post lists to find the original file links, video links and cloud-drive links in the post body (the single purpose). Paginated author lists are fetched from the same origin to enumerate all posts. Media files are served from Pawchive data subdomains (n*.pawchive.pw, t*.pawchive.pw); the host permission is required so the declarativeNetRequest header rule and the download requests can apply to them. No other hosts are accessed. Cloud-drive links found in posts are only written to a local links.txt file; the extension never opens or transmits them.
 ```
 
 ## Are you using remote code?

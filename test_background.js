@@ -4,6 +4,7 @@ const path = require('path');
 
 const captured = [];
 const dlListeners = [];
+const installedListeners = [];
 const dlState = { hold: false, held: [], fireState: null };
 const memStorage = { data: {} };
 globalThis.__pwTestFast = true;
@@ -30,7 +31,7 @@ globalThis.chrome = {
   },
   runtime_getContexts_offscreen: true,
   runtime: {
-    onInstalled: { addListener() {} },
+    onInstalled: { addListener(fn) { installedListeners.push(fn); } },
     onStartup: { addListener() {} },
     onMessage: { listeners: [], addListener(fn) { this.listeners.push(fn); } },
     onConnect: { addListener() {} },
@@ -702,6 +703,31 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   eq(manifest.options.downloadImages, true, 'manifest carries downloadImages option');
   eq(manifest.options.downloadVideos, true, 'manifest carries downloadVideos option');
   eq(manifest.options.downloadAttachments, true, 'manifest carries downloadAttachments option');
+
+  /* 22. v1.9.9 recovery: onInstalled re-injects content scripts into open pawchive tabs, errors are contained */
+  const injected = [];
+  const injectedCss = [];
+  let queried = null;
+  globalThis.chrome.tabs = {
+    query: async (q) => { queried = q; return [{ id: 11 }, { id: 22 }, { id: 33 }]; }
+  };
+  globalThis.chrome.scripting = {
+    executeScript: async (opts) => {
+      if (opts.target.tabId === 22) throw new Error('discarded tab');
+      injected.push(opts);
+    },
+    insertCSS: async (opts) => { injectedCss.push(opts); }
+  };
+  installedListeners.forEach((fn) => fn());
+  await new Promise((r) => setTimeout(r, 20));
+  eq(injected.map((o) => o.target.tabId), [11, 33], 'onInstalled injects into open tabs and skips failed tabs');
+  eq(injected[0].files, ['lang.js', 'content/content.js'], 'onInstalled injects language helper before content script');
+  eq(injectedCss.map((o) => o.target.tabId), [11, 33], 'onInstalled also inserts selection styles');
+  eq(!!queried && queried.url.includes('https://pawchive.pw/*') && queried.url.includes('https://*.pawchive.pw/*'), true, 'onInstalled only targets pawchive tabs');
+  let errResponse = null;
+  const badMsg = { type: 'pawchiveEnqueue', payload: { kind: 'post', get postId() { throw new Error('boom'); } }, options: { rename: true } };
+  globalThis.chrome.runtime.onMessage.listeners.forEach((fn) => { fn(badMsg, {}, (r) => { errResponse = r; }); });
+  eq(!!errResponse && errResponse.ok === false && /boom/.test(errResponse.error || ''), true, 'background message handler contains exceptions and responds with an error');
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exitCode = fail ? 1 : 0;

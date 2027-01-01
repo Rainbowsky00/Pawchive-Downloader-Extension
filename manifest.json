@@ -3,17 +3,20 @@
   "default_locale": "en",
   "minimum_chrome_version": "109",
   "name": "__MSG_extName__",
-  "version": "1.9.8",
+  "version": "1.9.9",
   "description": "__MSG_extDesc__",
   "permissions": [
     "declarativeNetRequest",
     "downloads",
     "offscreen",
+    "scripting",
     "storage"
   ],
   "host_permissions": [
     "https://pawchive.pw/*",
-    "https://*.pawchive.pw/*"
+    "https://*.pawchive.pw/*",
+    "http://pawchive.pw/*",
+    "http://*.pawchive.pw/*"
   ],
   "background": {
     "service_worker": "background.js"
@@ -36,7 +39,9 @@
     {
       "matches": [
         "https://pawchive.pw/*",
-        "https://*.pawchive.pw/*"
+        "https://*.pawchive.pw/*",
+        "http://pawchive.pw/*",
+        "http://*.pawchive.pw/*"
       ],
       "js": [
         "lang.js",

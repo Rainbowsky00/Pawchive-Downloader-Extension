@@ -1,6 +1,6 @@
 # Custom download modules
 
-> Applies to **v1.9.8** (Pawchive Downloader, Chrome / Edge extension).
+> Applies to **v1.9.9** (Pawchive Downloader, Chrome / Edge extension).
 > This page walks through every popup switch that changes what ends up on disk: what each one
 > does, when it takes effect, how the switches interact, and what happens when nothing is
 > ticked or filled in.
@@ -319,5 +319,5 @@ Padding follows that post's total, so 500 images give `001`–`500`.
 ## Related documents
 
 - [README](../README.md) — feature overview, installation, Edge compatibility
-- [docs/RELEASE_NOTES_v1.9.8.md](RELEASE_NOTES_v1.9.8.md) — what changed in 1.9.8
+- [docs/RELEASE_NOTES_v1.9.9.md](RELEASE_NOTES_v1.9.9.md) — what changed in 1.9.9
 - [PRIVACY.md](../PRIVACY.md) — permissions and data handling

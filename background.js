@@ -78,7 +78,32 @@ function setupDnr() {
 }
 
 setupDnr();
-chrome.runtime.onInstalled.addListener(setupDnr);
+
+// Re-inject the content script into tabs that were already open when the extension was
+// installed, updated, or reloaded. Existing tabs keep an orphaned content script until
+// they are refreshed, which makes popup messages fail with a misleading site error.
+const CONTENT_SCRIPT_FILES = ['lang.js', 'content/content.js'];
+const CONTENT_CSS_FILES = ['content/selection.css'];
+
+async function injectContentIntoOpenTabs() {
+  if (!chrome.scripting || !chrome.tabs || !chrome.tabs.query) return;
+  try {
+    const tabs = await chrome.tabs.query({
+      url: ['https://pawchive.pw/*', 'https://*.pawchive.pw/*', 'http://pawchive.pw/*', 'http://*.pawchive.pw/*']
+    });
+    for (const tab of tabs || []) {
+      if (!tab || typeof tab.id !== 'number') continue;
+      try {
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: CONTENT_SCRIPT_FILES });
+        if (chrome.scripting.insertCSS) {
+          try { await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: CONTENT_CSS_FILES }); } catch (e) { /* ignore */ }
+        }
+      } catch (e) { /* tab may be discarded, mid-navigation, or restricted */ }
+    }
+  } catch (e) { /* ignore */ }
+}
+
+chrome.runtime.onInstalled.addListener(() => { setupDnr(); injectContentIntoOpenTabs(); });
 chrome.runtime.onStartup.addListener(setupDnr);
 
 /* ---------------- Filename fallback: onDeterminingFilename ----------------
@@ -1542,45 +1567,52 @@ function saveManifestFile(preview) {
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!msg || typeof msg.type !== 'string') return;
-  if (sender && sender.tab && (msg.type === 'pawchivePost' || msg.type === 'pawchiveCrawlProgress')) {
-    crawlTabId = sender.tab.id;   // Remember the crawling tab (stop actions can cancel the crawl too)
-  }
-  if (msg.type === 'pawchiveEnqueue' || msg.type === 'pawchivePost') {
-    if (msg.options) {
-      lastOptions = msg.options;
-      chrome.storage.local.set({ [OPTS_KEY]: msg.options }).catch(() => {});
+  const respondError = (e) => {
+    try { sendResponse({ ok: false, error: String((e && e.message) || e) }); } catch (_) { /* ignore */ }
+  };
+  try {
+    if (sender && sender.tab && (msg.type === 'pawchivePost' || msg.type === 'pawchiveCrawlProgress')) {
+      crawlTabId = sender.tab.id;   // Remember the crawling tab (stop actions can cancel the crawl too)
     }
-    if (msg.session) lastSession = msg.session;   // Remember the current crawl session (used to block late posts on stop)
-    sendResponse(enqueuePost(msg.payload, msg.options || lastOptions, msg.session || ''));
-    return;
-  }
-  if (msg.type === 'pawchivePlanPost') {
-    sendResponse(planPost(msg.payload, msg.options || lastOptions));
-    return;
-  }
-  if (msg.type === 'pawchiveExportManifest') {
-    saveManifestFile(msg.preview).then(sendResponse);
-    return true;
-  }
-  if (msg.type === 'pawchivePauseQueue') { sendResponse(doPauseQueue()); return; }
-  if (msg.type === 'pwDownloadBlobUrl') {
-    // Blob URL created by offscreen: downloaded by the background, naming handled via onDeterminingFilename
-    downloadLocal(msg.url, msg.filename).then((r) => sendResponse(r));
-    return true;
-  }
-  if (msg.type === 'pawchiveResumeQueue') { sendResponse(doResumeQueue()); return; }
-  if (msg.type === 'pawchiveStopQueue') { sendResponse(doStopQueue()); return; }
-  if (msg.type === 'pawchiveResetRecords') { sendResponse(doResetRecords()); return; }
-  if (msg.type === 'pawchiveRetryFailed') { sendResponse(doRetryFailed()); return; }
-  if (msg.type === 'pawchiveGetState') { sendResponse(getStateSnapshot()); return; }
-  if (msg.type === 'pawchivePostStatus') {
-    prunePostStats();
-    sendResponse(getPostStatus(msg.postKey));
-    return;
-  }
-  if (msg.type === 'pawchiveOpenMonitor') {
-    openMonitor(true).then(() => sendResponse({ ok: true }));
-    return true;
+    if (msg.type === 'pawchiveEnqueue' || msg.type === 'pawchivePost') {
+      if (msg.options) {
+        lastOptions = msg.options;
+        chrome.storage.local.set({ [OPTS_KEY]: msg.options }).catch(() => {});
+      }
+      if (msg.session) lastSession = msg.session;   // Remember the current crawl session (used to block late posts on stop)
+      sendResponse(enqueuePost(msg.payload, msg.options || lastOptions, msg.session || ''));
+      return;
+    }
+    if (msg.type === 'pawchivePlanPost') {
+      sendResponse(planPost(msg.payload, msg.options || lastOptions));
+      return;
+    }
+    if (msg.type === 'pawchiveExportManifest') {
+      saveManifestFile(msg.preview).then(sendResponse).catch(respondError);
+      return true;
+    }
+    if (msg.type === 'pawchivePauseQueue') { sendResponse(doPauseQueue()); return; }
+    if (msg.type === 'pwDownloadBlobUrl') {
+      // Blob URL created by offscreen: downloaded by the background, naming handled via onDeterminingFilename
+      downloadLocal(msg.url, msg.filename).then((r) => sendResponse(r)).catch(respondError);
+      return true;
+    }
+    if (msg.type === 'pawchiveResumeQueue') { sendResponse(doResumeQueue()); return; }
+    if (msg.type === 'pawchiveStopQueue') { sendResponse(doStopQueue()); return; }
+    if (msg.type === 'pawchiveResetRecords') { sendResponse(doResetRecords()); return; }
+    if (msg.type === 'pawchiveRetryFailed') { sendResponse(doRetryFailed()); return; }
+    if (msg.type === 'pawchiveGetState') { sendResponse(getStateSnapshot()); return; }
+    if (msg.type === 'pawchivePostStatus') {
+      prunePostStats();
+      sendResponse(getPostStatus(msg.postKey));
+      return;
+    }
+    if (msg.type === 'pawchiveOpenMonitor') {
+      openMonitor(true).then(() => sendResponse({ ok: true })).catch(respondError);
+      return true;
+    }
+  } catch (e) {
+    respondError(e);
   }
 });
 

@@ -1,6 +1,6 @@
 # Edge Add-ons store listing — Pawchive Downloader
 
-Package to upload: `pawchive-downloader-1.9.8.zip` (manifest at ZIP root).
+Package to upload: `pawchive-downloader-1.9.9.zip` (manifest at ZIP root).
 
 ## Listing (English)
 
@@ -43,7 +43,8 @@ Not affiliated with Pawchive or any platform whose content is archived. Please r
 - **storage** — Required to persist options, the pending download queue and completed-file records locally, so downloads can resume and duplicates are skipped.
 - **offscreen** — Required to create Blob URLs for the fetch-save fallback when a direct download is rejected by the data server.
 - **declarativeNetRequest** — Required to set the User-Agent/Referer and strip client-hint headers on requests to pawchive.pw data servers, which otherwise return 403/429 to download tools.
-- **Host permission `https://pawchive.pw/*` and `https://*.pawchive.pw/*`** — Required to read post/author pages and download media from Pawchive. No other sites are accessed.
+- **scripting** — Required to re-inject the content script into already-open Pawchive tabs after an extension install/update and to recover the popup when the script is not loaded yet.
+- **Host permissions `https://pawchive.pw/*`, `https://*.pawchive.pw/*`, `http://pawchive.pw/*`, `http://*.pawchive.pw/*`** — Required to read post/author pages and download media from Pawchive. No other sites are accessed.
 
 ## Privacy policy
 
@@ -64,9 +65,9 @@ screenshots.
 
 ## Submission checklist
 
-- [ ] Build ZIP: `pawchive-downloader-1.9.8.zip` (run `python build_store_zip.py` in the repository).
+- [ ] Build ZIP: `pawchive-downloader-1.9.9.zip` (run `python build_store_zip.py` in the repository).
 - [ ] Test the ZIP by loading it unpacked in Edge and running one post download.
-- [ ] Confirm the version is `1.9.8` and the package has no `test/`, logs, or local paths.
+- [ ] Confirm the version is `1.9.9` and the package has no `test/`, logs, or local paths.
 - [ ] Host the privacy policy and have the URL ready.
 - [ ] Create/verify the Edge Partner Center developer account (may require verification).
 - [ ] Upload the ZIP, fill name/short description/detailed description/category/search terms.

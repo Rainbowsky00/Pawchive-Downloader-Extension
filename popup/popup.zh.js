@@ -792,18 +792,74 @@
 
   if (els.verText) els.verText.textContent = 'v' + chrome.runtime.getManifest().version;
 
+  // Ask the tab for a page scan. If the content script is missing (for example after
+  // installing, updating, or reloading the extension while the tab stayed open),
+  // inject it once on demand and retry instead of reporting a false site error.
+  async function requestPageScan(id) {
+    try {
+      return await chrome.tabs.sendMessage(id, { type: 'pawchiveScan' });
+    } catch (firstError) {
+      if (!chrome.scripting || !chrome.scripting.executeScript) {
+        throw Object.assign(new Error('content script unavailable'), { code: 'not-ready' });
+      }
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: id },
+          files: ['lang.js', 'content/content.js']
+        });
+        if (chrome.scripting.insertCSS) {
+          try {
+            await chrome.scripting.insertCSS({
+              target: { tabId: id },
+              files: ['content/selection.css']
+            });
+          } catch (e) { /* styling is optional for scanning */ }
+        }
+      } catch (injectError) {
+        // Host permission is missing: the active tab is not a pawchive page.
+        throw Object.assign(new Error('not a pawchive page'), { code: 'not-site', cause: injectError });
+      }
+      try {
+        return await chrome.tabs.sendMessage(id, { type: 'pawchiveScan' });
+      } catch (secondError) {
+        throw Object.assign(new Error('content script did not respond'), { code: 'not-ready', cause: secondError });
+      }
+    }
+  }
+
   (async () => {
     try {
       await loadOptions();
     } catch (e) { /* use defaults if option loading fails */ }
+
+    let activeTab = null;
     try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      if (!tab || !tab.id) return showError('找不到当前标签页');
-      tabId = tab.id;
-      scan = await chrome.tabs.sendMessage(tabId, { type: 'pawchiveScan' });
+      [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    } catch (e) {
+      showError('找不到当前标签页');
+      return;
+    }
+    if (!activeTab || !activeTab.id) return showError('找不到当前标签页');
+    tabId = activeTab.id;
+
+    try {
+      scan = await requestPageScan(tabId);
+    } catch (e) {
+      if (e && e.code === 'not-ready') {
+        showError('当前页面还没有加载插件脚本（扩展刚更新或页面未刷新）。请刷新页面（F5）后再打开插件；若仍然失败，请在扩展管理页重新加载本插件。');
+      } else {
+        showError('本插件只支持 pawchive.pw 站点。请先打开 Pawchive 的帖子页面或作者页面，再点击插件图标。');
+      }
+      return;
+    }
+    if (!scan) {
+      showError('页面扫描没有返回结果。请刷新页面后重试。');
+      return;
+    }
+    try {
       renderScan();
     } catch (e) {
-      showError('本插件只支持 pawchive.pw 站点。请先打开 Pawchive 的帖子页面或作者页面，再点击插件图标。');
+      showError('页面解析失败：' + ((e && e.message) || e) + '。请刷新页面后重试。');
     }
   })();
 })();

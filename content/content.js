@@ -6,6 +6,11 @@
 (() => {
   'use strict';
 
+  // Guard against duplicate injection: the background and popup may re-inject this
+  // script into tabs that were open before an extension update or reload.
+  if (globalThis.__pawchiveContentLoaded) return;
+  globalThis.__pawchiveContentLoaded = true;
+
   const T = (zh, en) => (globalThis.PawLang ? PawLang.pick(zh, en) : en);
 
   /* ---------------- Basic helpers ---------------- */
@@ -1446,49 +1451,53 @@
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg || typeof msg.type !== 'string') return;
-    if (msg.type === 'pawchiveScan') {
-      sendResponse(scanPage());
-      return;
-    }
-    if (msg.type === 'pawchiveCrawl') {
-      crawl(msg).then(sendResponse);
-      return true;
-    }
-    if (msg.type === 'pawchiveScanPlan') {
-      scanDownload(msg).then(sendResponse).catch((e) => sendResponse({ ok: false, message: String(e) }));
-      return true;
-    }
-    if (msg.type === 'pawchiveConfirmScan') {
-      confirmScan(msg.scanId).then(sendResponse);
-      return true;
-    }
-    if (msg.type === 'pawchiveDiscardScan') {
-      if (msg.scanId) scanCache.delete(msg.scanId);
-      sendResponse({ ok: true });
-      return;
-    }
-    if (msg.type === 'pawchiveListPosts') {
-      listPosts(msg).then(sendResponse).catch((e) => sendResponse({ ok: false, message: String(e) }));
-      return true;
-    }
-    if (msg.type === 'pawchiveGetPosts') {
-      const same = postsCache.key === location.href;
-      sendResponse({ ok: true, cached: same && postsCache.posts.length > 0, posts: same ? postsCache.posts : [] });
-      return;
-    }
-    if (msg.type === 'pawchiveCrawlCancel') {
-      cancelRequested = true;
-      sendResponse({ ok: true });
-      return;
-    }
-    if (msg.type === 'pawchiveSelectMode') {
-      const res = msg.on ? enterSelection() : exitSelection();
-      sendResponse(res);
-      return;
-    }
-    if (msg.type === 'pawchiveSelectStatus') {
-      sendResponse({ ok: true, mode: sel.on, count: sel.urls.size });
-      return;
+    try {
+      if (msg.type === 'pawchiveScan') {
+        sendResponse(scanPage());
+        return;
+      }
+      if (msg.type === 'pawchiveCrawl') {
+        crawl(msg).then(sendResponse).catch((e) => sendResponse({ ok: false, message: String(e) }));
+        return true;
+      }
+      if (msg.type === 'pawchiveScanPlan') {
+        scanDownload(msg).then(sendResponse).catch((e) => sendResponse({ ok: false, message: String(e) }));
+        return true;
+      }
+      if (msg.type === 'pawchiveConfirmScan') {
+        confirmScan(msg.scanId).then(sendResponse).catch((e) => sendResponse({ ok: false, started: false, message: String(e) }));
+        return true;
+      }
+      if (msg.type === 'pawchiveDiscardScan') {
+        if (msg.scanId) scanCache.delete(msg.scanId);
+        sendResponse({ ok: true });
+        return;
+      }
+      if (msg.type === 'pawchiveListPosts') {
+        listPosts(msg).then(sendResponse).catch((e) => sendResponse({ ok: false, message: String(e) }));
+        return true;
+      }
+      if (msg.type === 'pawchiveGetPosts') {
+        const same = postsCache.key === location.href;
+        sendResponse({ ok: true, cached: same && postsCache.posts.length > 0, posts: same ? postsCache.posts : [] });
+        return;
+      }
+      if (msg.type === 'pawchiveCrawlCancel') {
+        cancelRequested = true;
+        sendResponse({ ok: true });
+        return;
+      }
+      if (msg.type === 'pawchiveSelectMode') {
+        const res = msg.on ? enterSelection() : exitSelection();
+        sendResponse(res);
+        return;
+      }
+      if (msg.type === 'pawchiveSelectStatus') {
+        sendResponse({ ok: true, mode: sel.on, count: sel.urls.size });
+        return;
+      }
+    } catch (e) {
+      try { sendResponse({ ok: false, error: String((e && e.message) || e) }); } catch (_) { /* ignore */ }
     }
   });
 
