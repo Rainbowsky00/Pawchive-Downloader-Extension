@@ -465,6 +465,64 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
     'patreon-kouki/2026-03-01-999-2.jpeg'
   ], 'one folder wins over folder template: no author/date-title subfolder');
 
+  /* 14c. Independent image / video / attachment switches */
+  const typePayload = {
+    kind: 'post', service: 'patreon', userId: '1', postId: '1000',
+    author: 'Kouki', title: 'Types', date: '2026-03-02',
+    media: [
+      { url: 'https://n1.pawchive.pw/data/b/1.jpeg?f=a1.jpeg', filename: 'a1.jpeg', ext: 'jpeg', kind: 'image' },
+      { url: 'https://n1.pawchive.pw/data/b/2.mp4?f=c.mp4', filename: 'c.mp4', ext: 'mp4', kind: 'video' },
+      { url: 'https://n1.pawchive.pw/data/b/3.zip?f=z.zip', filename: 'z.zip', ext: 'zip', kind: 'file' }
+    ],
+    images: [], videos: [], attach: [], links: { drive: [], video: [], attach: [] }
+  };
+  const planTypes = (opts) => globalThis.__pawchiveBg.plan(typePayload, opts);
+  eq(planTypes({ downloadImages: true, downloadVideos: true, downloadAttachments: true }).planned.map(f => f.kind),
+    ['image', 'video', 'file'], 'all three download types enabled plans every media kind');
+  eq(planTypes({ downloadImages: true, downloadVideos: false, downloadAttachments: false }).planned.map(f => f.kind),
+    ['image'], 'images only switch keeps images and drops videos and attachments');
+  eq(planTypes({ downloadImages: false, downloadVideos: true, downloadAttachments: false }).planned.map(f => f.kind),
+    ['video'], 'videos only switch keeps videos and drops images and attachments');
+  eq(planTypes({ downloadImages: false, downloadVideos: false, downloadAttachments: true }).planned.map(f => f.kind),
+    ['file'], 'attachments only switch keeps attachments and drops images and videos');
+  eq(planTypes({ downloadImages: false, downloadVideos: false, downloadAttachments: false }).planned.map(f => f.kind),
+    [], 'all download types disabled plans no files');
+
+  // links.txt follows the attachment switch
+  eq(planTypes({
+    downloadImages: true, downloadVideos: false, downloadAttachments: true
+  }).planned.map(f => f.kind), ['image', 'file'], 'attachments switch also includes attachments from media');
+  const linksOnlyPayload = Object.assign({}, typePayload, {
+    media: [],
+    images: [{ url: 'https://n1.pawchive.pw/data/b/1.jpeg?f=a1.jpeg', filename: 'a1.jpeg', ext: 'jpeg' }],
+    links: { drive: ['https://mega.nz/file/x'], video: [], attach: [] }
+  });
+  const linksOn = globalThis.__pawchiveBg.plan(linksOnlyPayload, {
+    downloadImages: true, downloadVideos: false, downloadAttachments: true
+  });
+  const linksOff = globalThis.__pawchiveBg.plan(linksOnlyPayload, {
+    downloadImages: true, downloadVideos: false, downloadAttachments: false
+  });
+  eq(linksOn.planned.map(f => f.kind), ['image', 'txt'], 'attachments switch enables links.txt');
+  eq(linksOff.planned.map(f => f.kind), ['image'], 'disabling attachments also suppresses links.txt');
+
+  // Explicit video-only enqueue downloads only the video
+  clearDone();
+  captured.length = 0;
+  enqueuePost(typePayload, {
+    rename: true, downloadImages: false, downloadVideos: true, downloadAttachments: false,
+    sameFolder: true, authorId: 'patreon-kouki'
+  });
+  await drain();
+  eq(captured.map(c => c.filename), ['patreon-kouki/2026-03-02-1000-1.mp4'],
+    'video-only enqueue downloads just the video file');
+
+  // Legacy imagesOnly option still behaves like images=true, videos=false, attachments=false
+  eq(planTypes({ imagesOnly: true }).planned.map(f => f.kind), ['image'],
+    'legacy imagesOnly option maps to images only');
+  eq(planTypes({ imagesOnly: false }).planned.map(f => f.kind), ['image', 'video', 'file'],
+    'legacy imagesOnly=false maps to all three types enabled');
+
   /* 15. Custom naming rules: folder templates */
   clearDone();
   captured.length = 0;
@@ -641,6 +699,9 @@ const clearDone = () => globalThis.__bg.doneSet.clear();
   eq(manifest.posts.length, 1, 'manifest lists planned posts');
   eq(manifest.posts[0].files.map((f) => f.kind), ['image', 'video', 'txt'], 'manifest lists file kinds in order');
   eq(manifest.posts[0].files[0].filename, plan.planned[0].filename, 'manifest lists target filenames');
+  eq(manifest.options.downloadImages, true, 'manifest carries downloadImages option');
+  eq(manifest.options.downloadVideos, true, 'manifest carries downloadVideos option');
+  eq(manifest.options.downloadAttachments, true, 'manifest carries downloadAttachments option');
 
   console.log(`\n${pass} passed, ${fail} failed`);
   process.exitCode = fail ? 1 : 0;

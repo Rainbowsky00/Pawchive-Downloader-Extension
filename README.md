@@ -9,7 +9,8 @@ reliable filenames even when other download extensions are installed.
 
 | Document | What it covers |
 |---|---|
-| [Custom download modules](docs/custom-download-guide.md) | Every download switch explained — images only, one folder for all images, rename files, custom naming rules, per-post delay, date filter — plus priority rules, combination examples and FAQ |
+| [Custom download modules](docs/custom-download-guide.md) | Every download switch explained — download types (images / videos / attachments), one folder for all files, rename files, custom naming rules, per-post delay, date filter — plus priority rules, combination examples and FAQ |
+| [Release notes v1.9.8](docs/RELEASE_NOTES_v1.9.8.md) | Full 1.9.8 change list — independent download-type checkboxes for images, videos and attachments |
 | [Release notes v1.9.7](docs/RELEASE_NOTES_v1.9.7.md) | Full 1.9.7 change list — persistent failed-item list, automatic retry prompt and working Retry failed button |
 | [Release notes v1.9.6](docs/RELEASE_NOTES_v1.9.6.md) | Full 1.9.6 change list — removed plugin-side download cooldown, throttle and auto-pause |
 | [Release notes v1.9.5](docs/RELEASE_NOTES_v1.9.5.md) | Full 1.9.5 change list — scan-and-confirm batches, current-page batch button, exportable download manifest |
@@ -47,12 +48,15 @@ reliable filenames even when other download extensions are installed.
   their covers, titles and dates in place.
 - **Whole-author batch** — **Download all posts of this author** walks every pagination page.
   Right below it, a grey **Download N posts on this page** button downloads only the posts
-  currently listed on the page (its count follows the publish-date filter). Tick **Images only**
-  to skip videos, attachments and links.txt; tick **Put all images in one folder** (independent
-  switch, no need for Images only) to collect a whole author in a single directory with
-  `date-postId-index` filenames, so posts never overwrite each other. The folder is named after
-  the author ID (`patreon-kalina/`) unless you type your own name in the **Folder name** field.
-  Both switches apply to author-page batches and the in-page picker, not to **Download this post**.
+  currently listed on the page (its count follows the publish-date filter). In the common
+  options, tick or untick **Images**, **Videos** and **Attachments** independently to choose
+  exactly what gets downloaded (attachments also control `links.txt`); the switches apply to
+  every download mode, including **Download this post** and the in-page picker. Tick
+  **Put all images in one folder** (independent switch) to collect a whole author in a single
+  directory with `date-postId-index` filenames, so posts never overwrite each other. The folder
+  is named after the author ID (`patreon-kalina/`) unless you type your own name in the
+  **Folder name** field. Both download-type switches and one-folder mode apply to author-page
+  batches and the in-page picker; one-folder mode is not used by **Download this post**.
   Both batch buttons sit right below the publish-date filter, so you can filter by date and start
   the download in one place.
 - **Scan before download, or export the list** — no batch starts immediately. The extension first
@@ -78,10 +82,10 @@ reliable filenames even when other download extensions are installed.
 - **Edge-safe filenames** — the extension registers as the filename provider; if
   another download extension overrides names, the UI tells you how to fix it.
 - **Incremental downloads** — tick **Skip posts already downloaded (incremental)** (on by
-  default) to skip posts that were fully downloaded before for the same author. Records are
-  stored per author with a capped history; an images-only run never hides a later full
-  download, and **Download this post** always downloads. Turn the switch off to force a
-  re-download.
+  default) to skip posts whose previously downloaded types cover the current selection. Records are
+  stored per author with a capped history and remember which of images / videos / attachments
+  were downloaded, so an images-only run never hides a later download that also wants videos or
+  attachments. Turn the switch off to force a re-download.
 - **Failed items & retry** — failed tasks keep their filename and error reason, and the
   failed-job list is persisted across service-worker restarts. On the first failure the monitor
   window opens (or is focused) with **Retry failed** highlighted, and the popup shows the failure
@@ -130,7 +134,7 @@ Browser download folder/
 └─ patreon-kalina/        (or "Kalina favorites/")
    ├─ 2026-11-09-174845157-01.jpeg
    ├─ 2026-11-09-174845157-02.jpeg
-   ├─ 2026-11-09-174845157-3.mp4     (images only off: videos join the same level)
+   ├─ 2026-11-09-174845157-3.mp4     (videos enabled: videos join the same level)
    └─ 2026-11-09-174845157-links.txt (same-post prefix keeps links.txt apart)
 ```
 
@@ -167,7 +171,7 @@ allowed to access and archive, and respect the rights of the original creators.
 ## Development
 
 ```bash
-# Offline unit tests (filename/queue/plan/manifest logic, 94 checks)
+# Offline unit tests (filename/queue/plan/manifest logic, 108 checks)
 node test_background.js
 
 # Browser probes (load the unpacked extension via CDP, Edge/Chrome)
@@ -177,7 +181,7 @@ node test/scan_id_probe.mjs <author-url>      # author-ID detection
 node test/local_sequential_probe.mjs          # post picker + per-post pipeline (local fixture)
 node test/popup_selection_probe.mjs           # popup list-page actions, folder-name field, naming rules
 node test/same_folder_probe.mjs               # "one folder" batch: single author-level directory
-node test/local_images_probe.mjs              # images-only batch, custom folder, naming templates, pause / SW restart
+node test/local_images_probe.mjs              # legacy images-only option: custom folder, naming templates, pause / SW restart
 node test/popup_ids_check.js                  # popup HTML ids vs JS references
 node test/local_sequential_probe.mjs          # picker download + per-post pipeline
 node test/incremental_probe.mjs               # incremental skip: second run skips downloaded posts

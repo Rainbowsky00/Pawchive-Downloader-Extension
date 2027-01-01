@@ -21,7 +21,7 @@
     optRename: $('optRename'), pathPreview: $('pathPreview'),
     optNaming: $('optNaming'), namingBox: $('namingBox'), tplFolder: $('tplFolder'), tplFile: $('tplFile'),
     chipsFolder: $('chipsFolder'), chipsFile: $('chipsFile'), tplPreview: $('tplPreview'),
-    optSkipDone: $('optSkipDone'), optImagesOnly: $('optImagesOnly'), optSameFolder: $('optSameFolder'),
+    optSkipDone: $('optSkipDone'), optDownloadImages: $('optDownloadImages'), optDownloadVideos: $('optDownloadVideos'), optDownloadAttachments: $('optDownloadAttachments'), typeHint: $('typeHint'), optSameFolder: $('optSameFolder'),
     dlFailed: $('dlFailed'), dlFailedText: $('dlFailedText'), btnRetryFailed: $('btnRetryFailed'),
     sameFolderField: $('sameFolderField'), folderNameRow: $('folderNameRow'),
     optFolderName: $('optFolderName'),
@@ -37,7 +37,7 @@
   // DOM integrity self-check: browsers cache unpacked-extension HTML, so after an update the HTML can still be the old version.
   // When a mismatch is detected, give clear recovery guidance instead of failing silently.
   const REQUIRED_IDS = ['pageKind', 'errorBox', 'optRename', 'optNaming', 'tplFolder', 'tplFile',
-    'cFrom', 'cTo', 'btnPageSelect', 'btnCrawlAll', 'btnCrawlPage', 'scanBox', 'btnScanConfirm', 'btnScanExport', 'btnScanCancel', 'optSkipDone', 'optImagesOnly', 'optSameFolder', 'optFolderName',
+    'cFrom', 'cTo', 'btnPageSelect', 'btnCrawlAll', 'btnCrawlPage', 'scanBox', 'btnScanConfirm', 'btnScanExport', 'btnScanCancel', 'optSkipDone', 'optDownloadImages', 'optDownloadVideos', 'optDownloadAttachments', 'typeHint', 'optSameFolder', 'optFolderName',
     'cardsActions', 'btnDownload', 'dlBox', 'btnResume', 'verText'];
   const missingEls = REQUIRED_IDS.filter((id) => !document.getElementById(id));
   if (missingEls.length) {
@@ -56,12 +56,13 @@
   let scanPreview = null;
   let scanBusy = false;
 
-  // imagesOnly / sameFolder only apply to author-page batches and in-page selection downloads;
-  // single-post downloads ignore both switches (see the btnDownload handler).
+  // Download-type switches apply to every download mode (single post, page, all posts, in-page selection).
+  // sameFolder only applies to author-page batches and in-page selection downloads.
   const DEFAULT_OPTIONS = {
     rename: true, delay: 800, scope: 'all', limit: 0,
-    dateFrom: '', dateTo: '', skipDone: true, imagesOnly: false, sameFolder: false, folderName: '',
-    naming: false, folderTemplate: '', fileTemplate: ''
+    dateFrom: '', dateTo: '', skipDone: true,
+    downloadImages: true, downloadVideos: true, downloadAttachments: true,
+    sameFolder: false, folderName: '', naming: false, folderTemplate: '', fileTemplate: ''
   };
 
   function getOptions() {
@@ -74,7 +75,9 @@
       dateFrom: (els.cFrom && els.cFrom.value) || '',
       dateTo: (els.cTo && els.cTo.value) || '',
       skipDone: !(els.optSkipDone && !els.optSkipDone.checked),
-      imagesOnly: !!(els.optImagesOnly && els.optImagesOnly.checked),
+      downloadImages: !!(els.optDownloadImages && els.optDownloadImages.checked),
+      downloadVideos: !!(els.optDownloadVideos && els.optDownloadVideos.checked),
+      downloadAttachments: !!(els.optDownloadAttachments && els.optDownloadAttachments.checked),
       sameFolder: !!(els.optSameFolder && els.optSameFolder.checked),
       folderName: ((els.optFolderName && els.optFolderName.value) || '').trim(),
       // Always send an empty value when disabled; the background then uses the default naming rules.
@@ -82,6 +85,16 @@
       folderTemplate: naming ? ((els.tplFolder && els.tplFolder.value) || '').trim() : '',
       fileTemplate: naming ? ((els.tplFile && els.tplFile.value) || '').trim() : ''
     };
+  }
+
+  function hasDownloadType(o) {
+    return !!(o && (o.downloadImages || o.downloadVideos || o.downloadAttachments));
+  }
+
+  function updateDownloadTypesUI() {
+    const on = ['optDownloadImages', 'optDownloadVideos', 'optDownloadAttachments']
+      .some((id) => els[id] && els[id].checked);
+    if (els.typeHint) show(els.typeHint, !on);
   }
 
   function saveOptions() {
@@ -92,12 +105,22 @@
   async function loadOptions() {
     const { options } = await chrome.storage.local.get('options');
     const o = Object.assign({}, DEFAULT_OPTIONS, options || {});
+    // Legacy options only carried imagesOnly; map it onto the three independent switches once.
+    const hasTypeFlags = !!(options && (options.downloadImages !== undefined
+      || options.downloadVideos !== undefined || options.downloadAttachments !== undefined));
+    if (!hasTypeFlags && options && options.imagesOnly) {
+      o.downloadImages = true;
+      o.downloadVideos = false;
+      o.downloadAttachments = false;
+    }
     els.optRename.checked = !!o.rename;
     if (els.cDelay) els.cDelay.value = o.delay;
     if (els.cFrom) els.cFrom.value = o.dateFrom || '';
     if (els.cTo) els.cTo.value = o.dateTo || '';
     if (els.optSkipDone) els.optSkipDone.checked = o.skipDone !== false;
-    if (els.optImagesOnly) els.optImagesOnly.checked = !!o.imagesOnly;
+    if (els.optDownloadImages) els.optDownloadImages.checked = o.downloadImages !== false;
+    if (els.optDownloadVideos) els.optDownloadVideos.checked = o.downloadVideos !== false;
+    if (els.optDownloadAttachments) els.optDownloadAttachments.checked = o.downloadAttachments !== false;
     if (els.optSameFolder) els.optSameFolder.checked = !!o.sameFolder;
     if (els.optFolderName) els.optFolderName.value = o.folderName || '';
     if (els.optNaming) els.optNaming.checked = !!o.naming;
@@ -107,6 +130,7 @@
     if (els.tplFile) els.tplFile.value = o.fileTemplate || '';
     updateNamingUI();
     updateSameFolderUI();
+    updateDownloadTypesUI();
     updatePathPreview();
   }
 
@@ -364,6 +388,12 @@
   async function startScan(scope) {
     if (!tabId || scanBusy) return;
     const o = getOptions();
+    if (!hasDownloadType(o)) {
+      updateDownloadTypesUI();
+      show(els.crawlProgress, true);
+      if (els.crawlProgress) els.crawlProgress.textContent = "请至少勾选一种下载内容（图片、视频或附件）。";
+      return;
+    }
     scanBusy = true;
     updatePageDownloadButton();
     els.btnCrawlAll.disabled = true;
@@ -513,7 +543,10 @@
   if (els.cFrom) els.cFrom.addEventListener('change', () => { updatePageDownloadButton(); saveOptions(); });
   if (els.cTo) els.cTo.addEventListener('change', () => { updatePageDownloadButton(); saveOptions(); });
   if (els.optSkipDone) els.optSkipDone.addEventListener('change', saveOptions);
-  if (els.optImagesOnly) els.optImagesOnly.addEventListener('change', () => { updateSameFolderUI(); saveOptions(); });
+  [els.optDownloadImages, els.optDownloadVideos, els.optDownloadAttachments].forEach((el) => {
+    if (!el) return;
+    el.addEventListener('change', () => { updateDownloadTypesUI(); saveOptions(); });
+  });
   // The two directory rules are mutually exclusive: enabling one-folder mode disables custom naming and vice versa
   if (els.optSameFolder) els.optSameFolder.addEventListener('change', () => {
     if (els.optSameFolder.checked && els.optNaming && els.optNaming.checked) {
@@ -556,10 +589,17 @@
 
   els.btnDownload.addEventListener('click', async () => {
     if (!scan || scan.kind !== 'post') return;
+    const o = getOptions();
+    if (!hasDownloadType(o)) {
+      updateDownloadTypesUI();
+      show(els.postResult, true);
+      els.postResult.textContent = '请至少勾选一种下载内容（图片、视频或附件）。';
+      return;
+    }
     els.btnDownload.disabled = true;
     try {
-      // Single-post download: always the whole post; imagesOnly / sameFolder are author-page batch switches
-      const opts = Object.assign({}, getOptions(), { imagesOnly: false, sameFolder: false, skipDone: false });
+      // Single-post download honors the download-type switches; sameFolder is an author-page batch switch.
+      const opts = Object.assign({}, o, { sameFolder: false, skipDone: false });
       const res = await chrome.runtime.sendMessage({
         type: 'pawchiveEnqueue',
         payload: scan.payload,
@@ -567,8 +607,11 @@
       });
       show(els.postResult, true);
       if (res && res.ok) {
-        els.postResult.textContent = `已加入下载队列：图片 ${res.images} 个、视频 ${res.videos} 个` +
-          (res.files ? `、附件 ${res.files} 个` : '') + `\r\n目录：${res.folder}/`;
+        const parts = [];
+        if (res.images) parts.push(`图片 ${res.images} 个`);
+        if (res.videos) parts.push(`视频 ${res.videos} 个`);
+        if (res.files) parts.push(`附件 ${res.files} 个`);
+        els.postResult.textContent = `已加入下载队列：${parts.length ? parts.join('、') : '没有文件'}` + `\r\n目录：${res.folder}/`;
       } else {
         els.postResult.textContent = '加入队列失败：' + ((res && res.error) || '未知错误');
       }

@@ -1,6 +1,6 @@
 # Edge Add-ons store listing — Pawchive Downloader
 
-Package to upload: `pawchive-downloader-1.9.7.zip` (manifest at ZIP root).
+Package to upload: `pawchive-downloader-1.9.8.zip` (manifest at ZIP root).
 
 ## Listing (English)
 
@@ -24,7 +24,7 @@ Pawchive Downloader helps you archive posts from pawchive.pw as a clean, numbere
 • Videos: downloaded directly.
 • In-page post picker: click "Select posts on the page" - the popup closes, every post card gets a checkbox, and a floating bar does this page / all pages / clear / start / stop.
 • One post at a time: each post is downloaded completely before the next post is fetched, so downloads start immediately.
-• Author pages: crawl the current page or all pages, with an optional publish-date range; optionally images only, collecting all of that author's images in a single folder whose name you can set (author ID by default).
+• Author pages: crawl the current page or all pages, with an optional publish-date range; independently choose Images, Videos and Attachments (attachments also control links.txt), and optionally collect all files of an author in a single folder whose name you can set (author ID by default).
 • Current-page batch: a dedicated button below the author batch downloads only the posts currently listed on the page, with its count following the date filter.
 • Review before downloading: every batch scans first and shows posts, file totals and planned paths; confirm to start, export a JSON download manifest instead, or cancel.
 • Queue controls: pause, resume, stop, live progress and diagnostics in a separate monitor window. Pause cancels in-flight downloads and keeps the queue paused even after the browser restarts.
@@ -64,9 +64,9 @@ screenshots.
 
 ## Submission checklist
 
-- [ ] Build ZIP: `pawchive-downloader-1.9.7.zip` (run `python build_store_zip.py` in the repository).
+- [ ] Build ZIP: `pawchive-downloader-1.9.8.zip` (run `python build_store_zip.py` in the repository).
 - [ ] Test the ZIP by loading it unpacked in Edge and running one post download.
-- [ ] Confirm the version is `1.8.0` and the package has no `test/`, logs, or local paths.
+- [ ] Confirm the version is `1.9.8` and the package has no `test/`, logs, or local paths.
 - [ ] Host the privacy policy and have the URL ready.
 - [ ] Create/verify the Edge Partner Center developer account (may require verification).
 - [ ] Upload the ZIP, fill name/short description/detailed description/category/search terms.

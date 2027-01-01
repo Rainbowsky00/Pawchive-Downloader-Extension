@@ -21,7 +21,7 @@
     optRename: $('optRename'), pathPreview: $('pathPreview'),
     optNaming: $('optNaming'), namingBox: $('namingBox'), tplFolder: $('tplFolder'), tplFile: $('tplFile'),
     chipsFolder: $('chipsFolder'), chipsFile: $('chipsFile'), tplPreview: $('tplPreview'),
-    optSkipDone: $('optSkipDone'), optImagesOnly: $('optImagesOnly'), optSameFolder: $('optSameFolder'),
+    optSkipDone: $('optSkipDone'), optDownloadImages: $('optDownloadImages'), optDownloadVideos: $('optDownloadVideos'), optDownloadAttachments: $('optDownloadAttachments'), typeHint: $('typeHint'), optSameFolder: $('optSameFolder'),
     dlFailed: $('dlFailed'), dlFailedText: $('dlFailedText'), btnRetryFailed: $('btnRetryFailed'),
     sameFolderField: $('sameFolderField'), folderNameRow: $('folderNameRow'),
     optFolderName: $('optFolderName'),
@@ -37,7 +37,7 @@
   // DOM integrity check: browsers cache unpacked-extension HTML, so after an update the
   // page can still be the old version. Report it clearly instead of silently failing.
   const REQUIRED_IDS = ['pageKind', 'errorBox', 'optRename', 'optNaming', 'tplFolder', 'tplFile',
-    'cFrom', 'cTo', 'btnPageSelect', 'btnCrawlAll', 'btnCrawlPage', 'scanBox', 'btnScanConfirm', 'btnScanExport', 'btnScanCancel', 'optSkipDone', 'optImagesOnly', 'optSameFolder', 'optFolderName',
+    'cFrom', 'cTo', 'btnPageSelect', 'btnCrawlAll', 'btnCrawlPage', 'scanBox', 'btnScanConfirm', 'btnScanExport', 'btnScanCancel', 'optSkipDone', 'optDownloadImages', 'optDownloadVideos', 'optDownloadAttachments', 'typeHint', 'optSameFolder', 'optFolderName',
     'cardsActions', 'btnDownload', 'dlBox', 'btnResume', 'verText'];
   const missingEls = REQUIRED_IDS.filter((id) => !document.getElementById(id));
   if (missingEls.length) {
@@ -56,12 +56,13 @@
   let scanPreview = null;
   let scanBusy = false;
 
-  // imagesOnly / sameFolder only affect "download all posts of this author" and
-  // in-page selection downloads; single-post download ignores them (see btnDownload).
+  // Download-type switches apply to every download mode (single post, page, all posts, in-page selection).
+  // sameFolder only applies to author-page batches and in-page selection downloads.
   const DEFAULT_OPTIONS = {
     rename: true, delay: 800, scope: 'all', limit: 0,
-    dateFrom: '', dateTo: '', skipDone: true, imagesOnly: false, sameFolder: false, folderName: '',
-    naming: false, folderTemplate: '', fileTemplate: ''
+    dateFrom: '', dateTo: '', skipDone: true,
+    downloadImages: true, downloadVideos: true, downloadAttachments: true,
+    sameFolder: false, folderName: '', naming: false, folderTemplate: '', fileTemplate: ''
   };
 
   function getOptions() {
@@ -74,7 +75,9 @@
       dateFrom: (els.cFrom && els.cFrom.value) || '',
       dateTo: (els.cTo && els.cTo.value) || '',
       skipDone: !(els.optSkipDone && !els.optSkipDone.checked),
-      imagesOnly: !!(els.optImagesOnly && els.optImagesOnly.checked),
+      downloadImages: !!(els.optDownloadImages && els.optDownloadImages.checked),
+      downloadVideos: !!(els.optDownloadVideos && els.optDownloadVideos.checked),
+      downloadAttachments: !!(els.optDownloadAttachments && els.optDownloadAttachments.checked),
       sameFolder: !!(els.optSameFolder && els.optSameFolder.checked),
       folderName: ((els.optFolderName && els.optFolderName.value) || '').trim(),
       // Off = send empty templates, so the background uses the default rules
@@ -82,6 +85,16 @@
       folderTemplate: naming ? ((els.tplFolder && els.tplFolder.value) || '').trim() : '',
       fileTemplate: naming ? ((els.tplFile && els.tplFile.value) || '').trim() : ''
     };
+  }
+
+  function hasDownloadType(o) {
+    return !!(o && (o.downloadImages || o.downloadVideos || o.downloadAttachments));
+  }
+
+  function updateDownloadTypesUI() {
+    const on = ['optDownloadImages', 'optDownloadVideos', 'optDownloadAttachments']
+      .some((id) => els[id] && els[id].checked);
+    if (els.typeHint) show(els.typeHint, !on);
   }
 
   function saveOptions() {
@@ -92,12 +105,22 @@
   async function loadOptions() {
     const { options } = await chrome.storage.local.get('options');
     const o = Object.assign({}, DEFAULT_OPTIONS, options || {});
+    // Legacy options only carried imagesOnly; map it onto the three independent switches once.
+    const hasTypeFlags = !!(options && (options.downloadImages !== undefined
+      || options.downloadVideos !== undefined || options.downloadAttachments !== undefined));
+    if (!hasTypeFlags && options && options.imagesOnly) {
+      o.downloadImages = true;
+      o.downloadVideos = false;
+      o.downloadAttachments = false;
+    }
     els.optRename.checked = !!o.rename;
     if (els.cDelay) els.cDelay.value = o.delay;
     if (els.cFrom) els.cFrom.value = o.dateFrom || '';
     if (els.cTo) els.cTo.value = o.dateTo || '';
     if (els.optSkipDone) els.optSkipDone.checked = o.skipDone !== false;
-    if (els.optImagesOnly) els.optImagesOnly.checked = !!o.imagesOnly;
+    if (els.optDownloadImages) els.optDownloadImages.checked = o.downloadImages !== false;
+    if (els.optDownloadVideos) els.optDownloadVideos.checked = o.downloadVideos !== false;
+    if (els.optDownloadAttachments) els.optDownloadAttachments.checked = o.downloadAttachments !== false;
     if (els.optSameFolder) els.optSameFolder.checked = !!o.sameFolder;
     if (els.optFolderName) els.optFolderName.value = o.folderName || '';
     if (els.optNaming) els.optNaming.checked = !!o.naming;
@@ -108,6 +131,7 @@
     if (els.tplFile) els.tplFile.value = o.fileTemplate || '';
     updateNamingUI();
     updateSameFolderUI();
+    updateDownloadTypesUI();
     updatePathPreview();
   }
 
@@ -364,6 +388,12 @@
   async function startScan(scope) {
     if (!tabId || scanBusy) return;
     const o = getOptions();
+    if (!hasDownloadType(o)) {
+      updateDownloadTypesUI();
+      show(els.crawlProgress, true);
+      if (els.crawlProgress) els.crawlProgress.textContent = "Select at least one download type (images, videos or attachments).";
+      return;
+    }
     scanBusy = true;
     updatePageDownloadButton();
     els.btnCrawlAll.disabled = true;
@@ -510,7 +540,10 @@
   if (els.cFrom) els.cFrom.addEventListener('change', () => { updatePageDownloadButton(); saveOptions(); });
   if (els.cTo) els.cTo.addEventListener('change', () => { updatePageDownloadButton(); saveOptions(); });
   if (els.optSkipDone) els.optSkipDone.addEventListener('change', saveOptions);
-  if (els.optImagesOnly) els.optImagesOnly.addEventListener('change', () => { updateSameFolderUI(); saveOptions(); });
+  [els.optDownloadImages, els.optDownloadVideos, els.optDownloadAttachments].forEach((el) => {
+    if (!el) return;
+    el.addEventListener('change', () => { updateDownloadTypesUI(); saveOptions(); });
+  });
   // Two directory rules are mutually exclusive: turning one on turns the other off
   if (els.optSameFolder) els.optSameFolder.addEventListener('change', () => {
     if (els.optSameFolder.checked && els.optNaming && els.optNaming.checked) {
@@ -553,10 +586,17 @@
 
   els.btnDownload.addEventListener('click', async () => {
     if (!scan || scan.kind !== 'post') return;
+    const o = getOptions();
+    if (!hasDownloadType(o)) {
+      updateDownloadTypesUI();
+      show(els.postResult, true);
+      els.postResult.textContent = 'Select at least one download type (images, videos or attachments).';
+      return;
+    }
     els.btnDownload.disabled = true;
     try {
-      // Single post: always the whole post; imagesOnly / sameFolder belong to author-page batches
-      const opts = Object.assign({}, getOptions(), { imagesOnly: false, sameFolder: false, skipDone: false });
+      // Single-post download honors the download-type switches; sameFolder is an author-page batch switch.
+      const opts = Object.assign({}, o, { sameFolder: false, skipDone: false });
       const res = await chrome.runtime.sendMessage({
         type: 'pawchiveEnqueue',
         payload: scan.payload,
@@ -564,8 +604,11 @@
       });
       show(els.postResult, true);
       if (res && res.ok) {
-        els.postResult.textContent = `Queued: ${res.images} images, ${res.videos} videos` +
-          (res.files ? `, ${res.files} attachments` : '') + `\r\nFolder: ${res.folder}/`;
+        const parts = [];
+        if (res.images) parts.push(`${res.images} images`);
+        if (res.videos) parts.push(`${res.videos} videos`);
+        if (res.files) parts.push(`${res.files} attachments`);
+        els.postResult.textContent = `Queued: ${parts.length ? parts.join(', ') : 'no files'}` + `\r\nFolder: ${res.folder}/`;
       } else {
         els.postResult.textContent = 'Failed to queue: ' + ((res && res.error) || 'unknown error');
       }

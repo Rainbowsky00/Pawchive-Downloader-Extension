@@ -749,6 +749,11 @@
     const urls = [...sel.urls];
     if (!urls.length) return;
     const o = await savedOptions();
+    const typeOpts = optionsDownloadTypes(o);
+    if (!anyDownloadType(typeOpts)) {
+      barLog(T('请至少勾选一种下载内容（图片、视频或附件）', 'Select at least one download type (images, videos or attachments)'));
+      return;
+    }
     sel.busy = true;
     updateBar();
     barLog(T(`正在扫描 ${urls.length} 个帖子…`, `Scanning ${urls.length} posts…`));
@@ -761,7 +766,9 @@
         options: {
           rename: o.rename !== false,
           skipDone: o.skipDone !== false,
-          imagesOnly: !!o.imagesOnly,
+          downloadImages: typeOpts.images,
+          downloadVideos: typeOpts.videos,
+          downloadAttachments: typeOpts.attachments,
           sameFolder: !!o.sameFolder,
           folderName: o.folderName || '',
           naming: !!o.naming,
@@ -1108,6 +1115,38 @@
     } catch (e) { return {}; }
   }
 
+  // Resolve the three independent download-type switches; older saved options only had imagesOnly.
+  function optionsDownloadTypes(o) {
+    const opts = o || {};
+    const hasExplicit = opts.downloadImages !== undefined || opts.downloadVideos !== undefined || opts.downloadAttachments !== undefined;
+    if (!hasExplicit) {
+      const legacyImagesOnly = !!opts.imagesOnly;
+      return { images: true, videos: !legacyImagesOnly, attachments: !legacyImagesOnly };
+    }
+    return {
+      images: opts.downloadImages !== false,
+      videos: opts.downloadVideos !== false,
+      attachments: opts.downloadAttachments !== false
+    };
+  }
+
+  function anyDownloadType(types) {
+    return !!(types && (types.images || types.videos || types.attachments));
+  }
+
+  // A completed post record covers the current request only if every requested type was downloaded before.
+  function postRecordCoversRequest(hit, wanted) {
+    if (!hit) return false;
+    if (hit.full) return true;
+    if (hit.types) {
+      return (!wanted.images || !!hit.types.images)
+        && (!wanted.videos || !!hit.types.videos)
+        && (!wanted.attachments || !!hit.types.attachments);
+    }
+    // Legacy record without types: an images-only run.
+    return !!wanted.images && !wanted.videos && !wanted.attachments;
+  }
+
   function normPostUrl(u) {
     try { const x = new URL(u); x.search = ''; x.hash = ''; return x.href; } catch (e) { return String(u || ''); }
   }
@@ -1139,15 +1178,11 @@
         // In one-folder mode the folder name is fixed to this page's author ID (same as shown in the popup)
         const postOptions = Object.assign({}, opts.options || {}, { authorId: authorKey() });
 
-        // Incremental mode: skip posts whose files were all downloaded before for this author.
-        // A previous images-only run does not skip a later full (all media) download of the same post.
+        // Incremental mode: skip posts whose previously downloaded types cover the current selection.
         const skipDone = !!(opts.skipDone || (opts.options && opts.options.skipDone));
-        const wantImagesOnly = !!postOptions.imagesOnly;
+        const wantedTypes = optionsDownloadTypes(postOptions);
         const authorRecords = skipDone ? ((await loadDonePosts())[authorKey()] || {}) : {};
-        const isPostDone = (u) => {
-          const hit = authorRecords[normPostUrl(u)];
-          return !!hit && (wantImagesOnly || !!hit.full);
-        };
+        const isPostDone = (u) => postRecordCoversRequest(authorRecords[normPostUrl(u)], wantedTypes);
 
         // Per post: fetch -> parse -> enqueue -> wait for this post to finish -> next
         let done = 0;
@@ -1259,12 +1294,9 @@
 
       const postOptions = Object.assign({}, opts.options || {}, { authorId: authorKey() });
       const skipDone = !!(opts.skipDone || postOptions.skipDone);
-      const wantImagesOnly = !!postOptions.imagesOnly;
+      const wantedTypes = optionsDownloadTypes(postOptions);
       const authorRecords = skipDone ? ((await loadDonePosts())[authorKey()] || {}) : {};
-      const isPostDone = (u) => {
-        const hit = authorRecords[normPostUrl(u)];
-        return !!hit && (wantImagesOnly || !!hit.full);
-      };
+      const isPostDone = (u) => postRecordCoversRequest(authorRecords[normPostUrl(u)], wantedTypes);
 
       const entries = [];
       const posts = [];

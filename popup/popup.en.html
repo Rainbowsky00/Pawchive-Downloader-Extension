@@ -59,6 +59,22 @@
       <div class="chips" id="chipsFile"></div>
       <div class="hint" id="tplPreview"></div>
     </div>
+    <div class="field inline" id="typeOptions">
+      <span class="label">Download</span>
+      <label class="chk" title="Download images in the post">
+        <input type="checkbox" id="optDownloadImages">
+        Images
+      </label>
+      <label class="chk" title="Download videos in the post">
+        <input type="checkbox" id="optDownloadVideos">
+        Videos
+      </label>
+      <label class="chk" title="Download post attachments and links.txt">
+        <input type="checkbox" id="optDownloadAttachments">
+        Attachments
+      </label>
+    </div>
+    <div class="hint hidden" id="typeHint">Select at least one download type (images, videos or attachments).</div>
     <div class="field inline">
       <span class="label">Date filter</span>
       <input type="date" id="cFrom" title="Start date (post publish date, inclusive)">
@@ -74,12 +90,6 @@
       <label class="chk">
         <input type="checkbox" id="optSkipDone">
         Skip posts already downloaded (incremental)
-      </label>
-    </div>
-    <div class="field">
-      <label class="chk">
-        <input type="checkbox" id="optImagesOnly">
-        Images only (skip videos, attachments and links.txt)
       </label>
     </div>
     <div class="field" id="sameFolderField">

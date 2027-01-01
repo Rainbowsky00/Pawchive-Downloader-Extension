@@ -137,7 +137,19 @@ const ev = async (expr, sid) => {
     retryDisabled: !!(document.getElementById('btnRetryFailed') || {}).disabled,
     retryCls: (document.getElementById('btnRetryFailed') || {}).className || '',
     dlFailedText: (document.getElementById('dlFailedText') || {}).textContent || '',
-    imagesOnly: !!document.getElementById('optImagesOnly'),
+    types: {
+      downloadImages: !!document.getElementById('optDownloadImages'),
+      downloadVideos: !!document.getElementById('optDownloadVideos'),
+      downloadAttachments: !!document.getElementById('optDownloadAttachments')
+    },
+    typesChecked: {
+      downloadImages: !!(document.getElementById('optDownloadImages') || {}).checked,
+      downloadVideos: !!(document.getElementById('optDownloadVideos') || {}).checked,
+      downloadAttachments: !!(document.getElementById('optDownloadAttachments') || {}).checked
+    },
+    typeInOptions: !!document.querySelector('#optBox #typeOptions'),
+    typeHintHidden: (document.getElementById('typeHint') || {}).className || '',
+    crawlProgress: (document.getElementById('crawlProgress') || {}).textContent || '',
     sameFolderHidden: (document.getElementById('sameFolderField') || {}).className || '',
     sameFolderChecked: !!(document.getElementById('optSameFolder') || {}).checked,
     sameFolderDisabled: !!(document.getElementById('optSameFolder') || {}).disabled,
@@ -187,7 +199,12 @@ const ev = async (expr, sid) => {
   check(!!s1.crawlPage && s1.crawlPage.text === 'Download 2 posts on this page', 'current-page button shows dynamic post count', s1.crawlPage);
   check(!!s1.crawlPage && !/primary/.test(s1.crawlPage.cls), 'current-page button is grey (not primary)', s1.crawlPage && s1.crawlPage.cls);
   check(s1.pageBelowAll === true, 'current-page button sits below the download-all button', s1.pageBelowAll);
-  check(s1.imagesOnly === true, 'images only checkbox exists', s1.imagesOnly);
+  check(s1.types.downloadImages && s1.types.downloadVideos && s1.types.downloadAttachments,
+    'three independent download-type checkboxes exist', s1.types);
+  check(s1.typesChecked.downloadImages && s1.typesChecked.downloadVideos && s1.typesChecked.downloadAttachments,
+    'download types are all checked by default', s1.typesChecked);
+  check(s1.typeInOptions === true, 'download-type checkboxes live in the general options section', s1.typeInOptions);
+  check(s1.typeHintHidden.includes('hidden'), 'empty download-type hint is hidden while at least one type is checked', s1.typeHintHidden);
   check(s1.btnAfterDate === true && s1.crawlAfterDate === true,
     'both download buttons come below the date filter (DOM order)', { page: s1.btnAfterDate, all: s1.crawlAfterDate });
   check(s1.actionsVisible === true, 'download section is visible on list pages', s1.actionsVisible);
@@ -204,10 +221,12 @@ const ev = async (expr, sid) => {
     row: s1.namingRow, box: s1.namingHidden
   });
 
-  // Toggle images only / one folder: switches are independent; the folder name input appears only when one folder is checked
-  await ev(`(() => { const c = document.getElementById('optImagesOnly'); c.checked = true; c.dispatchEvent(new Event('change')); })()`, sid);
+  // Toggle download types / one folder: switches are independent; the folder name input appears only when one folder is checked
+  await ev(`(() => { const c = document.getElementById('optDownloadVideos'); c.checked = false; c.dispatchEvent(new Event('change')); })()`, sid);
   await sleep(200);
   const s2 = await snap();
+  check(s2.typesChecked.downloadImages === true && s2.typesChecked.downloadVideos === false && s2.typesChecked.downloadAttachments === true,
+    'download types can be toggled independently', s2.typesChecked);
   check(!s2.sameFolderHidden.includes('hidden'), 'one-folder switch stays visible', s2.sameFolderHidden);
   check(s2.folderRowHidden.includes('hidden'), 'folder name input hidden while one folder is unchecked', s2.folderRowHidden);
 
@@ -217,7 +236,9 @@ const ev = async (expr, sid) => {
   check(!s3.folderRowHidden.includes('hidden'), 'folder name input appears when one folder is checked', s3.folderRowHidden);
   check(s3.pathPreview === 'local-Local Author/', 'save path preview switches to a single author folder level', s3.pathPreview);
   const savedOpts = await ev(`chrome.storage.local.get('options').then(o => o.options || {})`, sid);
-  check(savedOpts.sameFolder === true && savedOpts.imagesOnly === true, 'both switches written to storage', savedOpts);
+  check(savedOpts.sameFolder === true && savedOpts.downloadImages === true
+    && savedOpts.downloadVideos === false && savedOpts.downloadAttachments === true,
+    'one-folder and independent download-type switches written to storage', savedOpts);
 
   // Custom name is saved and sent with the batch request
   await ev(`(() => { const i = document.getElementById('optFolderName'); i.value = 'Kalina Collection'; i.dispatchEvent(new Event('change')); })()`, sid);
@@ -249,16 +270,38 @@ const ev = async (expr, sid) => {
   check(sAfterConfirm.scanVisible === false, 'preview panel closes after confirmation', sAfterConfirm.scanVisible);
   await ev(`globalThis.__scanMsg = null`, sid);
 
-  // Only one-folder checked, images only unchecked: switches are independent and still sent with the request
-  await ev(`(() => { const c = document.getElementById('optImagesOnly'); c.checked = false; c.dispatchEvent(new Event('change')); })()`, sid);
+  // Download-type validation: unchecking every type blocks scanning and shows the hint
+  await ev(`(() => {
+    for (const id of ['optDownloadImages', 'optDownloadVideos', 'optDownloadAttachments']) {
+      const c = document.getElementById(id);
+      c.checked = false;
+      c.dispatchEvent(new Event('change'));
+    }
+  })()`, sid);
   await sleep(200);
-  const s4 = await snap();
-  check(s4.sameFolderChecked === true, 'one-folder stays checked after unchecking images only', s4.sameFolderChecked);
+  const sOff = await snap();
+  check(sOff.typeHintHidden === '' || !sOff.typeHintHidden.includes('hidden'), 'hint appears when every download type is unchecked', sOff.typeHintHidden);
+  check(sOff.sameFolderChecked === true, 'one-folder stays checked after unchecking download types', sOff.sameFolderChecked);
+  await ev(`globalThis.__scanMsg = null`, sid);
+  await ev(`document.getElementById('btnCrawlAll').click()`, sid);
+  await sleep(350);
+  const blockedMsg = await ev(`globalThis.__scanMsg || null`, sid);
+  const sBlocked = await snap();
+  check(blockedMsg === null, 'scanning is blocked while every download type is unchecked', blockedMsg);
+  check(sBlocked.crawlProgress.includes('Select at least one download type'), 'blocked scan explains that a download type is required', sBlocked.crawlProgress);
+
+  // Check images only: one-folder is independent and the exact switch state is sent with the request
+  await ev(`(() => { const c = document.getElementById('optDownloadImages'); c.checked = true; c.dispatchEvent(new Event('change')); })()`, sid);
+  await sleep(200);
+  await ev(`globalThis.__scanMsg = null`, sid);
   await ev(`document.getElementById('btnCrawlAll').click()`, sid);
   await sleep(500);
-  const scanMsgNoImg = await ev(`globalThis.__scanMsg || null`, sid);
-  check(!!scanMsgNoImg && scanMsgNoImg.options.sameFolder === true && scanMsgNoImg.options.imagesOnly === false,
-    'one-folder is still sent without images only (no longer silently disabled)', scanMsgNoImg && scanMsgNoImg.options);
+  const scanMsgKept = await ev(`globalThis.__scanMsg || null`, sid);
+  check(!!scanMsgKept && scanMsgKept.options.sameFolder === true
+    && scanMsgKept.options.downloadImages === true
+    && scanMsgKept.options.downloadVideos === false
+    && scanMsgKept.options.downloadAttachments === false,
+    'scan request carries independent download-type switches (images only) and keeps one-folder', scanMsgKept && scanMsgKept.options);
   await ev(`globalThis.__scanMsg = null`, sid);
 
   // Custom naming rules: toggle -> template inputs + placeholder chips + live preview; mutually exclusive with one-folder

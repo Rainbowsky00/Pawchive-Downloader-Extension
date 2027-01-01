@@ -258,7 +258,7 @@ const FOLDER_KEY = 'pawchiveFolderOwner';   // folderPath -> postId, prevents di
 const OPTS_KEY = 'pawchiveLastOptions';     // Last used options (fallback)
 const PAUSE_KEY = 'pawchivePaused';         // Pause state: stays paused after SW restart, never auto-resumes
 const FAILED_KEY = 'pawchiveFailedJobs';    // Failed jobs: survive SW restart so Retry failed always works
-const POST_DONE_KEY = 'pawchiveDonePosts';  // authorKey -> { [postUrl]: { postId, date, at, full } }
+const POST_DONE_KEY = 'pawchiveDonePosts';  // authorKey -> { [postUrl]: { postId, date, at, full, types } }
 const POST_DONE_MAX_PER_AUTHOR = 2000;
 const POST_DONE_MAX_AUTHORS = 200;
 
@@ -266,7 +266,7 @@ const doneSet = new Set();
 const pendingSet = new Set();               // Queued + in-flight uids (prevents duplicate enqueue)
 const queue = [];
 let folderOwner = {};
-let lastOptions = { rename: true, root: '', scope: 'all', limit: 0, dateFrom: '', dateTo: '', imagesOnly: false, sameFolder: false, folderName: '' };
+let lastOptions = { rename: true, root: '', scope: 'all', limit: 0, dateFrom: '', dateTo: '', downloadImages: true, downloadVideos: true, downloadAttachments: true, sameFolder: false, folderName: '' };
 
 let persistTimer = null;
 let doneDirty = [];
@@ -274,7 +274,7 @@ let doneTimer = null;
 let folderTimer = null;
 let donePosts = {};
 let postDoneTimer = null;
-const postMetaByKey = new Map();   // postKey -> { authorKey, url, postId, date, full }
+const postMetaByKey = new Map();   // postKey -> { authorKey, url, postId, date, full, types }
 
 function normalizePostUrl(u) {
   try {
@@ -311,7 +311,17 @@ function authorRecordKey(payload, opts) {
 function markPostDownloadedByMeta(meta) {
   if (!meta || !meta.authorKey || !meta.url) return;
   const rec = donePosts[meta.authorKey] || (donePosts[meta.authorKey] = {});
-  rec[meta.url] = { postId: meta.postId || '', date: meta.date || '', at: Date.now(), full: !!meta.full };
+  rec[meta.url] = {
+    postId: meta.postId || '',
+    date: meta.date || '',
+    at: Date.now(),
+    full: !!meta.full,
+    types: meta.types ? {
+      images: !!meta.types.images,
+      videos: !!meta.types.videos,
+      attachments: !!meta.types.attachments
+    } : undefined
+  };
   const keys = Object.keys(rec);
   if (keys.length > POST_DONE_MAX_PER_AUTHOR) {
     keys.sort((a, b) => ((rec[a] && rec[a].at) || 0) - ((rec[b] && rec[b].at) || 0));
@@ -1070,6 +1080,22 @@ function resolveFolder(baseFolder, postId, dryRun) {
   return `${baseFolder} [${pid}]`;
 }
 
+// Resolve the three independent download-type switches.
+// Legacy options saved before v1.9.8 only had imagesOnly: true/false.
+function normalizeDownloadTypes(options) {
+  const o = options || {};
+  const hasExplicit = o.downloadImages !== undefined || o.downloadVideos !== undefined || o.downloadAttachments !== undefined;
+  if (!hasExplicit) {
+    const legacyImagesOnly = !!o.imagesOnly;
+    return { images: true, videos: !legacyImagesOnly, attachments: !legacyImagesOnly };
+  }
+  return {
+    images: o.downloadImages !== false,
+    videos: o.downloadVideos !== false,
+    attachments: o.downloadAttachments !== false
+  };
+}
+
 // Build the exact job list for one post without touching the download queue.
 // mutateFolders=true is used when actually enqueueing so folder conflict resolution is preserved.
 function buildPostPlan(payload, options, mutateFolders) {
@@ -1077,8 +1103,7 @@ function buildPostPlan(payload, options, mutateFolders) {
   const opts = options || lastOptions || {};
   const rename = opts.rename !== false;            // Rename enabled by default
   const root = opts.root || '';
-  // Images only (skip videos, attachments and links.txt)
-  const imagesOnly = !!opts.imagesOnly;
+  const types = normalizeDownloadTypes(opts);
   // One-folder mode is a standalone switch: it does not require images-only first.
   // When checked it keeps a single "author / custom name" folder level and never creates per-post date-title subfolders.
   const sameFolder = !!opts.sameFolder;
@@ -1131,8 +1156,14 @@ function buildPostPlan(payload, options, mutateFolders) {
   const seenAll = new Set();
   ordered = ordered.filter((m) => (m && m.url && !seenAll.has(m.url)) ? (seenAll.add(m.url), true) : false);
 
-  // Images only: drop videos and attachments (kind=file), and do not generate links.txt
-  if (imagesOnly) ordered = ordered.filter((m) => m && m.kind === 'image');
+  // Filter media by the independent image / video / attachment switches
+  ordered = ordered.filter((m) => {
+    if (!m) return false;
+    const kind = m.kind === 'video' || m.kind === 'file' ? m.kind : 'image';
+    if (kind === 'video') return types.videos;
+    if (kind === 'file') return types.attachments;
+    return types.images;
+  });
 
   const jobs = [];
   const counts = { image: 0, video: 0, file: 0, txt: 0 };
@@ -1175,9 +1206,9 @@ function buildPostPlan(payload, options, mutateFolders) {
     }
   });
 
-  // Cloud drives / video links / attachments -> links.txt (not generated in images-only mode)
+  // Cloud drives / video links / attachments -> links.txt follows the attachment switch
   const links = payload.links || {};
-  if (!imagesOnly && ((links.drive && links.drive.length) || (links.video && links.video.length)
+  if (types.attachments && ((links.drive && links.drive.length) || (links.video && links.video.length)
       || (links.attach && links.attach.length) || (payload.attach && payload.attach.length))) {
     const txt = buildTxt(payload);
     const b64 = bytesToBase64(new TextEncoder().encode(txt));
@@ -1235,12 +1266,14 @@ function enqueuePost(payload, options, session) {
   // One key per post, so the content script can wait for this post to finish before fetching the next
   const postKey = 'p' + (++postSeq) + '-' + (payload.postId || 'x') + '-' + Date.now().toString(36);
   // Metadata used to remember fully downloaded posts per author (incremental downloads).
+  const types = normalizeDownloadTypes(opts);
   const postMeta = {
     authorKey: authorRecordKey(payload, opts),
     url: normalizePostUrl(payload.pageUrl),
     postId: String(payload.postId || ''),
     date: payload.date || '',
-    full: !opts.imagesOnly
+    full: types.images && types.videos && types.attachments,
+    types
   };
 
   let added = 0;
@@ -1412,6 +1445,7 @@ function buildDownloadManifest(preview) {
   const authorId = sanitizeText(p.authorId || 'posts', 60) || 'posts';
   const createdAt = p.createdAt || Date.now();
   const opts = p.options || {};
+  const manifestTypes = normalizeDownloadTypes(opts);
   const totals = Object.assign({ posts: 0, files: 0, images: 0, videos: 0, attachments: 0, txt: 0, skipped: 0, failed: 0 }, p.totals || {});
   let version = '';
   try { version = chrome.runtime.getManifest().version || ''; } catch (e) { /* ignore */ }
@@ -1427,7 +1461,9 @@ function buildDownloadManifest(preview) {
       dateFrom: opts.dateFrom || '',
       dateTo: opts.dateTo || '',
       skipDone: opts.skipDone !== false,
-      imagesOnly: !!opts.imagesOnly,
+      downloadImages: manifestTypes.images,
+      downloadVideos: manifestTypes.videos,
+      downloadAttachments: manifestTypes.attachments,
       sameFolder: !!opts.sameFolder,
       folderName: opts.folderName || '',
       naming: !!opts.naming,

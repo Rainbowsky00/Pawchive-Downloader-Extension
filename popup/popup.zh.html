@@ -59,6 +59,22 @@
       <div class="chips" id="chipsFile"></div>
       <div class="hint" id="tplPreview"></div>
     </div>
+    <div class="field inline" id="typeOptions">
+      <span class="label">下载内容</span>
+      <label class="chk" title="下载帖子中的图片">
+        <input type="checkbox" id="optDownloadImages">
+        图片
+      </label>
+      <label class="chk" title="下载帖子中的视频">
+        <input type="checkbox" id="optDownloadVideos">
+        视频
+      </label>
+      <label class="chk" title="下载帖子附件与 links.txt">
+        <input type="checkbox" id="optDownloadAttachments">
+        附件
+      </label>
+    </div>
+    <div class="hint hidden" id="typeHint">请至少勾选一种下载内容（图片、视频或附件）。</div>
     <div class="field inline">
       <span class="label">筛选日期</span>
       <input type="date" id="cFrom" title="起始日期（帖子发布日，含当天）">
@@ -74,12 +90,6 @@
       <label class="chk">
         <input type="checkbox" id="optSkipDone">
         跳过已下载的帖子（增量下载）
-      </label>
-    </div>
-    <div class="field">
-      <label class="chk">
-        <input type="checkbox" id="optImagesOnly">
-        只下载图片（跳过视频、附件与 links.txt）
       </label>
     </div>
     <div class="field" id="sameFolderField">

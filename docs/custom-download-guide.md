@@ -1,6 +1,6 @@
 # Custom download modules
 
-> Applies to **v1.8.0** (Pawchive Downloader, Chrome / Edge extension).
+> Applies to **v1.9.8** (Pawchive Downloader, Chrome / Edge extension).
 > This page walks through every popup switch that changes what ends up on disk: what each one
 > does, when it takes effect, how the switches interact, and what happens when nothing is
 > ticked or filled in.
@@ -8,7 +8,7 @@
 ## Contents
 
 - [Default result](#default-result)
-- [Module 1: Images only](#module-1-images-only)
+- [Module 1: Download types](#module-1-download-types)
 - [Module 2: Put all images in one folder](#module-2-put-all-images-in-one-folder)
 - [Module 3: Rename files](#module-3-rename-files)
 - [Module 4: Custom naming rules](#module-4-custom-naming-rules)
@@ -49,29 +49,33 @@ as attachments, keep the original filename. A post with 127 images plus one arch
 
 ---
 
-## Module 1: Images only
+## Module 1: Download types
 
-**Where:** author page / list page — **Images only (skip videos, attachments and links.txt)**
+**Where:** common options — **Download: Images / Videos / Attachments**, all three ticked by
+default.
 
-**What it does:** filters the media list of a post down to images and drops everything else:
+**What it does:** each checkbox independently keeps or drops one file category:
 
-- videos are skipped (both Files-section mp4 files and videos embedded in the post body)
-- attachments (zip / rar / psd … from the Downloads section) are skipped
-- no `links.txt` is created, so cloud-drive links are not collected either
+| Switch | Includes | Drops when unticked |
+|---|---|---|
+| **Images** | images from the Files area and inline body images | all images (numbering only counts the remaining images/videos) |
+| **Videos** | Files-section videos and inline video links | all video files |
+| **Attachments** | Downloads-section files, external attachments, and `links.txt` | all attachments and `links.txt` (cloud-drive / video / attachment links) |
 
-**When it applies:**
+**When it applies:** every download flow — **Download all posts of this author**,
+**Download N posts on this page**, the in-page picker, and **Download this post** on a post
+page. The selection is sent unchanged to the pre-download scan, so the confirmation panel, the
+exported JSON manifest and the actual queue all contain the same file categories.
 
-| Flow | Applies |
-|---|---|
-| **Download all posts of this author** | Yes |
-| In-page picker, then **Start** | Yes |
-| **Download this post** on a post page | No — always downloads the whole post |
+If every switch is unticked, scanning and single-post downloading are blocked and the popup
+shows a hint asking you to select at least one download type.
 
-A single-post download always fetches the full post on purpose: a switch left over from an
-earlier batch should never silently make you download less than you asked for.
+**Legacy compatibility:** options saved by older versions only had **Images only**. On first
+load that old state is converted to Images on, Videos off, Attachments off; new saves always
+store the three independent switches.
 
-**Note (v1.8.1):** **Put all images in one folder** is an independent switch — it no longer
-requires **Images only** to be on, and it keeps working when you turn **Images only** off.
+**Note:** **Put all images in one folder** is an independent switch and works with any
+combination of the three download types.
 
 ---
 
@@ -90,9 +94,9 @@ that author into a single directory. No `YYYY-MM-DD-Title` level is created at a
   accidentally create an extra directory level
 - because different posts share one folder, filenames get a `date-postId-` prefix so they
   cannot overwrite each other
-- `links.txt` (when **Images only** is off) gets the same prefix, so several posts in one
+- `links.txt` (when **Attachments** is ticked) gets the same prefix, so several posts in one
   folder do not overwrite each other's link list
-- videos join the same single level and stay in the shared numbering when **Images only** is off
+- videos join the same single level and stay in the shared numbering when **Videos** is ticked
 
 ```
 Browser download folder/
@@ -257,11 +261,11 @@ When several switches can affect the same thing, this order decides:
 | One folder on (naming rules off) | folder = custom name / author ID, single level; filename = `date-postId-index`; `links.txt` gets the same prefix |
 | One folder + naming rules both saved from an older version | one folder wins: no per-post subfolder is created |
 | Rename files off (naming rules off) | images and videos keep their original names |
-| Single post **Download this post** | whole post, always — the media filters in Images only / one folder / naming rules do not apply |
+| Single post **Download this post** | honors the Images / Videos / Attachments switches; one folder and naming rules do not apply |
 
-A full combination: on an author page tick **Images only**, turn naming rules on with folder
-`{authorId}/{year}-{month}` and filename `{index}`, and set the date filter to
-`2026-11-01 ~ 2026-11-30`:
+A full combination: on an author page tick **Images** and **Videos** (leave **Attachments**
+unticked), turn naming rules on with folder `{authorId}/{year}-{month}` and filename `{index}`,
+and set the date filter to `2026-11-01 ~ 2026-11-30`:
 
 ```
 Browser download folder/
@@ -297,8 +301,8 @@ monitor window and crawl again.
 Because **Custom naming rules** is on. The folder structure can only be decided by one rule set,
 so the two switches are mutually exclusive: turning naming rules on turns the single-folder
 switch off and greys it out, and ticking the single-folder switch turns naming rules off. If you
-want the single folder, untick naming rules and tick it again. (In v1.8.1 the switch itself is
-always visible and no longer depends on **Images only**.)
+want the single folder, untick naming rules and tick it again. The switch is always visible and
+independent of the **Images / Videos / Attachments** download-type switches.
 
 **Q: What happens to spaces, emoji and other special characters in my templates?**
 Emoji are stripped from titles and folder names, Windows-invalid characters become spaces, and
@@ -315,5 +319,5 @@ Padding follows that post's total, so 500 images give `001`–`500`.
 ## Related documents
 
 - [README](../README.md) — feature overview, installation, Edge compatibility
-- [docs/RELEASE_NOTES_v1.8.0.md](RELEASE_NOTES_v1.8.0.md) — what changed in 1.8.0
+- [docs/RELEASE_NOTES_v1.9.8.md](RELEASE_NOTES_v1.9.8.md) — what changed in 1.9.8
 - [PRIVACY.md](../PRIVACY.md) — permissions and data handling
